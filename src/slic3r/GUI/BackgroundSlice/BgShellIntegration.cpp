@@ -2,6 +2,7 @@
 
 #ifdef _WIN32
 #include <windows.h>
+#include <shlobj.h>   // SHChangeNotify
 #include <string>
 
 namespace {
@@ -34,6 +35,32 @@ std::wstring verb_key(const std::wstring& ext)
     return L"Software\\Classes\\SystemFileAssociations\\." + ext + L"\\shell\\OrcaBackgroundSlice";
 }
 
+// The exe may be launched via a subst drive (e.g. O:) during development, which
+// would bake a per-session path into the registry command. Canonicalize to the
+// real volume path so the context-menu verb keeps working without the subst.
+std::wstring real_exe_path()
+{
+    wchar_t launch[MAX_PATH] = {};
+    ::GetModuleFileNameW(nullptr, launch, MAX_PATH);
+
+    HANDLE h = ::CreateFileW(launch, 0, FILE_SHARE_READ | FILE_SHARE_WRITE, nullptr,
+                             OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
+    if (h == INVALID_HANDLE_VALUE)
+        return launch;
+
+    wchar_t   resolved[MAX_PATH] = {};
+    const DWORD n = ::GetFinalPathNameByHandleW(h, resolved, MAX_PATH,
+                                                FILE_NAME_NORMALIZED | VOLUME_NAME_DOS);
+    ::CloseHandle(h);
+    if (n == 0 || n >= MAX_PATH)
+        return launch;
+
+    std::wstring s(resolved, n);
+    if (s.rfind(L"\\\\?\\", 0) == 0)   // strip the \\?\ prefix GetFinalPathName adds
+        s.erase(0, 4);
+    return s;
+}
+
 void register_for_ext(const std::wstring& ext, const std::wstring& exe)
 {
     const std::wstring base = verb_key(ext);
@@ -48,17 +75,18 @@ namespace Slic3r { namespace GUI {
 
 void register_background_slice_menu()
 {
-    wchar_t exe[MAX_PATH] = {};
-    ::GetModuleFileNameW(nullptr, exe, MAX_PATH);
-    const std::wstring exe_str(exe);
+    const std::wstring exe_str = real_exe_path();
     register_for_ext(L"stl", exe_str);
     register_for_ext(L"3mf", exe_str);
+    // Tell the shell to refresh so the new verb appears without an Explorer restart.
+    ::SHChangeNotify(SHCNE_ASSOCCHANGED, SHCNF_IDLIST, nullptr, nullptr);
 }
 
 void unregister_background_slice_menu()
 {
     ::RegDeleteTreeW(HKEY_CURRENT_USER, verb_key(L"stl").c_str());
     ::RegDeleteTreeW(HKEY_CURRENT_USER, verb_key(L"3mf").c_str());
+    ::SHChangeNotify(SHCNE_ASSOCCHANGED, SHCNF_IDLIST, nullptr, nullptr);
 }
 
 }} // namespace Slic3r::GUI

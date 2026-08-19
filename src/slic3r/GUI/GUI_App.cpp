@@ -109,6 +109,8 @@
 #include "Mouse3DController.hpp"
 #include "RemovableDriveManager.hpp"
 #include "InstanceCheck.hpp"
+#include "BackgroundSlice/BackgroundSliceRunner.hpp"
+#include "BackgroundSlice/BgShellIntegration.hpp"
 #ifdef __APPLE__
 #include "DeepLinkHandlerMac.h"
 #endif
@@ -3139,6 +3141,10 @@ bool GUI_App::on_init_inner()
 
         if (app_config->get("associate_gcode") == "true")
             associate_files(L"gcode");
+
+        // Register the "Slice in background with OrcaSlicer" Explorer context
+        // menu for .stl/.3mf (idempotent; v0 registers unconditionally).
+        register_background_slice_menu();
 #endif // __WXMSW__
 
         preset_updater = new PresetUpdater();
@@ -3353,6 +3359,14 @@ bool GUI_App::on_init_inner()
             show_error(nullptr, ex.what());
         }
     //}
+
+    // Explorer "Slice in background" context menu: presets are now loaded, so
+    // run the background-slice flow (quick-picker -> headless `--slice` child ->
+    // notify) and exit without ever creating the main window.
+    if (init_params != nullptr && !init_params->background_slice_file.empty()) {
+        BackgroundSlice::run(this, init_params->background_slice_file);
+        return false;
+    }
 
 #ifdef WIN32
     register_win32_device_notification_event();

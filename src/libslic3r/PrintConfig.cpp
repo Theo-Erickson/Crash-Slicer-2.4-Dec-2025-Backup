@@ -11910,6 +11910,11 @@ CLIActionsConfigDef::CLIActionsConfigDef()
     def->tooltip = L("Send progress to pipe.");
     def->cli_params = "pipename";
     def->set_default_value(new ConfigOptionString());
+
+    def = this->add("background_slice", coBool);
+    def->label = L("Background slice");
+    def->tooltip = L("Launch the GUI in background-slice mode for the given file (used by the Explorer context menu).");
+    def->set_default_value(new ConfigOptionBool(false));
 }
 
 //BBS: remove unused command currently

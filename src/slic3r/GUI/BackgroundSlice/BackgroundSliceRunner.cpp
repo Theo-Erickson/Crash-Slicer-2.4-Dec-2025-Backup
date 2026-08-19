@@ -71,20 +71,24 @@ void run(GUI_App* app, const std::string& target_file)
     in.export_3mf_name = fs::path(paths.threemf).filename().string();
     const std::vector<std::string> args = Slic3r::BackgroundSlice::build_slice_args(in);
 
-    wxArrayString wargs;
+    // wx here has no wxExecute(wxArrayString) overload, so build a null-terminated
+    // wide argv (const wchar_t* const*) — this also handles Unicode paths cleanly.
+    std::vector<std::wstring> wide_args;
+    wide_args.reserve(args.size());
     for (const std::string& a : args)
-        wargs.Add(wxString::FromUTF8(a.c_str()));
+        wide_args.push_back(boost::nowide::widen(a));
+    std::vector<const wchar_t*> argv;
+    argv.reserve(wide_args.size() + 1);
+    for (const std::wstring& w : wide_args)
+        argv.push_back(w.c_str());
+    argv.push_back(nullptr);
 
     // 4. Run the headless slice child, blocking (wxExecute pumps events on MSW).
     long code = -1;
     {
         wxBusyInfo   busy(_L("Slicing in background…"));
         wxBusyCursor cursor;
-        code = wxExecute(wargs, wxEXEC_SYNC
-#ifdef _WIN32
-                                    | wxEXEC_HIDE_CONSOLE
-#endif
-        );
+        code = wxExecute(argv.data(), wxEXEC_SYNC);
     }
 
     // 5. Clean up temp presets.

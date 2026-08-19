@@ -72,6 +72,13 @@ orca-slicer.exe --slice 0 \
   - **If a standalone `.gcode` is produced** → Task 6 is skipped; `BgSlicePaths` just points `--outputdir` at the source folder and reports the produced `.gcode`.
   - **If g-code is only embedded in the `.3mf`** → Task 6 (extract `Metadata/plate_1.gcode` from the sliced `.3mf` to `foo.gcode`) is required.
 
+**SPIKE RESULT (verified 2026-08-18, Release `orca-slicer.exe`):** slicing a bundled project 3mf with
+`--slice 0 --outputdir DIR --export-3mf sliced.3mf INPUT.3mf` returns **exit 0** and writes BOTH
+`DIR/plate_1.gcode` (standalone g-code, per plate) AND `DIR/sliced.3mf`. **Decision: Task 6 (extract
+g-code from the 3mf) is NOT needed.** New requirement: the child writes `plate_N.gcode`, so `BgChildRunner`
+must **rename `plate_1.gcode` → `<model>.gcode`** (and handle multiple plates as `plate_N` → suffixed names)
+after a successful slice. `--export-3mf` takes a basename resolved under `--outputdir` (confirms BgSliceArgs).
+
 - [ ] **Step 6: Commit** the updated plan with the decision recorded.
 
 ```bash

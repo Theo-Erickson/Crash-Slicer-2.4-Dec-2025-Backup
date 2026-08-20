@@ -10842,6 +10842,14 @@ CLIMiscConfigDef::CLIMiscConfigDef()
 {
     ConfigOptionDef* def;
 
+    // Non-action flag: launched from the Explorer "Slice in background" context menu as
+    // `--background-slice <file>`. Being a misc (non-action) option keeps start_gui true so
+    // GUI_App runs the background-slice flow instead of the headless CLI action path.
+    def = this->add("background_slice", coBool);
+    def->label = L("Background slice");
+    def->tooltip = L("Launch the GUI in background-slice mode for the given file (used by the Explorer context menu).");
+    def->set_default_value(new ConfigOptionBool(false));
+
     /*def = this->add("ignore_nonexistent_config", coBool);
     def->label = L("Ignore non-existent config files");
     def->tooltip = L("Do not fail if a file supplied to --load does not exist.");

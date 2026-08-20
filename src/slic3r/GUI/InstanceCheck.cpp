@@ -73,9 +73,16 @@ namespace instance_check_internal
 				ret.should_send = true;
 			else if (token == "--no-single-instance")
 				ret.should_send = false;
+			else if (token == "--background-slice") {
+				// Route a background slice to a running instance when one exists, regardless of the
+				// single_instance setting. Keep the token in the forwarded args so the receiver knows
+				// this is a background slice (see handle_message).
+				ret.should_send = true;
+				arguments.emplace_back(token);
+			}
 			else
 				arguments.emplace_back(token);
-		} 
+		}
 		ret.cl_string = escape_strings_cstyle(arguments);
 		BOOST_LOG_TRIVIAL(debug) << "single instance: " << 
             (ret.should_send.has_value() ? (*ret.should_send ? "true" : "false") : "undefined") <<
@@ -363,6 +370,7 @@ bool instance_check(int argc, char** argv, bool app_config_single_instance)
 namespace GUI {
 
 wxDEFINE_EVENT(EVT_LOAD_MODEL_OTHER_INSTANCE, LoadFromOtherInstanceEvent);
+wxDEFINE_EVENT(EVT_BACKGROUND_SLICE_OTHER_INSTANCE, LoadFromOtherInstanceEvent);
 wxDEFINE_EVENT(EVT_START_DOWNLOAD_OTHER_INSTANCE, StartDownloadOtherInstanceEvent);
 wxDEFINE_EVENT(EVT_INSTANCE_GO_TO_FRONT, InstanceGoToFrontEvent);
 
@@ -491,6 +499,12 @@ void OtherInstanceMessageHandler::handle_message(const std::string& message)
 		return;
 	}
 
+	// A forwarded background-slice request carries the --background-slice token; route it to the
+	// background-slice flow instead of loading the model into the running instance's plater.
+	bool bg_slice = false;
+	for (const std::string& a : args)
+		if (a == "--background-slice") { bg_slice = true; break; }
+
 	std::vector<boost::filesystem::path> paths;
 	std::vector<std::string> downloads;
 	boost::regex re(R"(^(orcaslicer|prusaslicer|cura|bambustudio):\/\/open[\/]?\?file=)", boost::regbase::icase);
@@ -507,10 +521,9 @@ void OtherInstanceMessageHandler::handle_message(const std::string& message)
 			downloads.emplace_back(*it);
 	}
 	if (! paths.empty()) {
-		//wxEvtHandler* evt_handler = wxGetApp().plater(); //assert here?
-		//if (evt_handler) {
-			wxPostEvent(m_callback_evt_handler, LoadFromOtherInstanceEvent(GUI::EVT_LOAD_MODEL_OTHER_INSTANCE, std::vector<boost::filesystem::path>(std::move(paths))));
-		//}
+			wxPostEvent(m_callback_evt_handler, LoadFromOtherInstanceEvent(
+				bg_slice ? GUI::EVT_BACKGROUND_SLICE_OTHER_INSTANCE : GUI::EVT_LOAD_MODEL_OTHER_INSTANCE,
+				std::vector<boost::filesystem::path>(std::move(paths))));
 	}
 	if (!downloads.empty())
 	{

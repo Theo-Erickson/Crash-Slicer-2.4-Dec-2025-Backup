@@ -1401,6 +1401,12 @@ int CLI::run(int argc, char **argv)
             params.input_files  = std::move(m_input_files);
             BOOST_LOG_TRIVIAL(info) << __FUNCTION__ << ", normal mode, input_files size = "<<params.input_files.size();
         }
+        // Explorer "Slice in background" context menu: launched as
+        // `orca-slicer --background-slice "<file>"`. Carry the target file into
+        // GUI mode so GUI_App can slice it headlessly without a main window.
+        if (m_config.option<ConfigOptionBool>("background_slice", true)->value && !params.input_files.empty()) {
+            params.background_slice_file = params.input_files.front();
+        }
         //BBS: remove GCodeViewer as separate APP logic
         //params.start_as_gcodeviewer = start_as_gcodeviewer;
 

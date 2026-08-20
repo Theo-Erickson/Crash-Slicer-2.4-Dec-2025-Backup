@@ -7,6 +7,7 @@ add_executable(${_TEST_NAME}_tests
     test_alignment_snap.cpp
     test_appconfig.cpp
     test_arachne_walls.cpp
+    test_background_slice.cpp
     test_bambu_networking.cpp
     test_clipper_offset.cpp
     test_clipper_utils.cpp

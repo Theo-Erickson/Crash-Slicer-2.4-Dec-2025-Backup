@@ -207,6 +207,14 @@ set(SLIC3R_GUI_SOURCES
     GUI/ImageDPIFrame.hpp
     GUI/GUI_App.cpp
     GUI/GUI_App.hpp
+    GUI/BackgroundSlice/BgPresetExport.cpp
+    GUI/BackgroundSlice/BgPresetExport.hpp
+    GUI/BackgroundSlice/BgQuickPicker.cpp
+    GUI/BackgroundSlice/BgQuickPicker.hpp
+    GUI/BackgroundSlice/BgShellIntegration.cpp
+    GUI/BackgroundSlice/BgShellIntegration.hpp
+    GUI/BackgroundSlice/BackgroundSliceRunner.cpp
+    GUI/BackgroundSlice/BackgroundSliceRunner.hpp
     GUI/GUI_AuxiliaryList.cpp
     GUI/GUI_AuxiliaryList.hpp
     GUI/GUI_Colors.cpp

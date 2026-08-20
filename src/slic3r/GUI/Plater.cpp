@@ -119,6 +119,7 @@
 #include "../Utils/Process.hpp"
 #include "RemovableDriveManager.hpp"
 #include "InstanceCheck.hpp"
+#include "BackgroundSlice/BackgroundSliceRunner.hpp"
 #include "NotificationManager.hpp"
 #include "PresetComboBoxes.hpp"
 #include "MsgDialog.hpp"
@@ -5479,7 +5480,15 @@ Plater::priv::priv(Plater *q, MainFrame *main_frame)
         wxGetApp().mainframe->Raise();
         this->q->load_files(input_files);
     });
-    
+
+    this->q->Bind(EVT_BACKGROUND_SLICE_OTHER_INSTANCE, [](LoadFromOtherInstanceEvent& evt) {
+        BOOST_LOG_TRIVIAL(trace) << "Received background-slice from other instance event.";
+        // Explorer "Slice in background" was invoked while this instance is running: run the
+        // background-slice flow here (quick-picker -> headless child) without disturbing the session.
+        for (size_t i = 0; i < evt.data.size(); ++i)
+            Slic3r::GUI::BackgroundSlice::run(&wxGetApp(), evt.data[i].string());
+    });
+
     this->q->Bind(EVT_START_DOWNLOAD_OTHER_INSTANCE, [](StartDownloadOtherInstanceEvent& evt) {
         BOOST_LOG_TRIVIAL(trace) << "Received url from other instance event.";
         wxGetApp().mainframe->Show();

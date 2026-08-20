@@ -34,6 +34,12 @@ set(lisbslic3r_sources
     AnyPtr.hpp
     AppConfig.cpp
     AppConfig.hpp
+    BackgroundSlice/BgSlicePaths.cpp
+    BackgroundSlice/BgSlicePaths.hpp
+    BackgroundSlice/BgSliceArgs.cpp
+    BackgroundSlice/BgSliceArgs.hpp
+    BackgroundSlice/BgGcodeStats.cpp
+    BackgroundSlice/BgGcodeStats.hpp
     Arachne/BeadingStrategy/BeadingStrategy.cpp
     Arachne/BeadingStrategy/BeadingStrategyFactory.cpp
     Arachne/BeadingStrategy/BeadingStrategyFactory.hpp

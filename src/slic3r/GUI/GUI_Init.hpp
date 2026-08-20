@@ -32,6 +32,11 @@ struct GUI_InitParams
     //BBS: remove start_as_gcodeviewer logic
 	//bool	                    start_as_gcodeviewer;
 	bool                        input_gcode { false };
+
+    // When non-empty, launched from the Explorer "Slice in background" context
+    // menu: GUI_App shows the quick-picker, slices this file via a headless
+    // child process, notifies, and exits without creating the main window.
+    std::string                 background_slice_file;
 };
 
 int GUI_Run(GUI_InitParams &params);

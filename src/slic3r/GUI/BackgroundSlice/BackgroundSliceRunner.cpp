@@ -12,6 +12,7 @@
 #include <boost/filesystem.hpp>
 #include <boost/system/error_code.hpp>
 #include <boost/nowide/convert.hpp>
+#include <boost/log/trivial.hpp>
 
 #include <wx/utils.h>
 #include <wx/msgdlg.h>
@@ -71,24 +72,66 @@ void run(GUI_App* app, const std::string& target_file)
     in.export_3mf_name = fs::path(paths.threemf).filename().string();
     const std::vector<std::string> args = Slic3r::BackgroundSlice::build_slice_args(in);
 
-    // wx here has no wxExecute(wxArrayString) overload, so build a null-terminated
-    // wide argv (const wchar_t* const*) — this also handles Unicode paths cleanly.
-    std::vector<std::wstring> wide_args;
-    wide_args.reserve(args.size());
-    for (const std::string& a : args)
-        wide_args.push_back(boost::nowide::widen(a));
-    std::vector<const wchar_t*> argv;
-    argv.reserve(wide_args.size() + 1);
-    for (const std::wstring& w : wide_args)
-        argv.push_back(w.c_str());
-    argv.push_back(nullptr);
-
-    // 4. Run the headless slice child, blocking (wxExecute pumps events on MSW).
+    // 4. Run the headless slice child and BLOCK until it exits.
+    // wxExecute(wxEXEC_SYNC) does not reliably block here: this runs inside
+    // GUI_App::on_init_inner, before the main event loop starts, and returns
+    // immediately — so the temp presets were being deleted before the child
+    // could read them. Use CreateProcess + a message-pumping wait, which truly
+    // waits for the child while keeping the busy indicator responsive.
     long code = -1;
     {
         wxBusyInfo   busy(_L("Slicing in background…"));
         wxBusyCursor cursor;
+#ifdef _WIN32
+        std::wstring cmdline;
+        for (const std::string& a : args) {
+            if (!cmdline.empty())
+                cmdline += L' ';
+            cmdline += L'"';
+            cmdline += boost::nowide::widen(a);
+            cmdline += L'"';
+        }
+        const std::wstring exe_w = boost::nowide::widen(in.exe_path);
+        std::vector<wchar_t> cmd_buf(cmdline.begin(), cmdline.end());
+        cmd_buf.push_back(L'\0');
+
+        BOOST_LOG_TRIVIAL(info) << "[bgslice] exe=" << in.exe_path
+                                << " temp=" << ex.temp_dir
+                                << " cmdline=" << boost::nowide::narrow(cmdline);
+
+        STARTUPINFOW si;         ZeroMemory(&si, sizeof(si)); si.cb = sizeof(si);
+        PROCESS_INFORMATION pi;  ZeroMemory(&pi, sizeof(pi));
+        if (::CreateProcessW(exe_w.c_str(), cmd_buf.data(), nullptr, nullptr, FALSE,
+                             CREATE_NO_WINDOW, nullptr, nullptr, &si, &pi)) {
+            for (;;) {
+                const DWORD wait_res = ::MsgWaitForMultipleObjects(1, &pi.hProcess, FALSE, INFINITE, QS_ALLINPUT);
+                if (wait_res == WAIT_OBJECT_0)
+                    break; // child process exited
+                MSG msg;
+                while (::PeekMessageW(&msg, nullptr, 0, 0, PM_REMOVE)) {
+                    ::TranslateMessage(&msg);
+                    ::DispatchMessageW(&msg);
+                }
+            }
+            DWORD exit_code = 0;
+            ::GetExitCodeProcess(pi.hProcess, &exit_code);
+            code = static_cast<long>(static_cast<int>(exit_code));
+            ::CloseHandle(pi.hProcess);
+            ::CloseHandle(pi.hThread);
+        } else {
+            BOOST_LOG_TRIVIAL(error) << "[bgslice] CreateProcess failed, GetLastError=" << ::GetLastError();
+        }
+        BOOST_LOG_TRIVIAL(info) << "[bgslice] child exit code=" << code;
+#else
+        std::vector<std::wstring> wide_args;
+        for (const std::string& a : args)
+            wide_args.push_back(boost::nowide::widen(a));
+        std::vector<const wchar_t*> argv;
+        for (const std::wstring& w : wide_args)
+            argv.push_back(w.c_str());
+        argv.push_back(nullptr);
         code = wxExecute(argv.data(), wxEXEC_SYNC);
+#endif
     }
 
     // 5. Clean up temp presets.

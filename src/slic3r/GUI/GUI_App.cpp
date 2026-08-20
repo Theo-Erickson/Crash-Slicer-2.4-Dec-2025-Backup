@@ -3281,6 +3281,13 @@ bool GUI_App::on_init_inner()
         }
     } */
 
+    // Background-slice mode only needs presets loaded to show the quick-picker,
+    // then it spawns an isolated `--slice` child and quits. Skip the slow startup
+    // work that a background slice never uses: the network agent and Python plugin
+    // loading. plugin_mgr.initialize() is kept below (cheap; installs the
+    // capability resolver that preset export relies on).
+    const bool bg_slice = init_params != nullptr && !init_params->background_slice_file.empty();
+
     copy_network_if_available();
 
     if (scrn) {
@@ -3288,7 +3295,8 @@ bool GUI_App::on_init_inner()
         wxYield();
     }
 
-    on_init_network();
+    if (!bg_slice)
+        on_init_network();
 
     // Initialize plugins after network then register on_load callbacks so once the plugin loads finish, it gets registered automatically.
     // initialize() also installs the libslic3r hooks (capability resolver,
@@ -3311,10 +3319,12 @@ bool GUI_App::on_init_inner()
     // Subscribe to the plugin loader and enumerate current actions (UI thread, once).
     m_action_registry.init();
 
-    for (const std::string& plugin_key : plugin_mgr.get_enabled_plugin_keys()) {
-        if (!plugin_mgr.is_plugin_loaded(plugin_key)) {
-            plugin_mgr.load_plugin(plugin_key, false);
-            BOOST_LOG_TRIVIAL(info) << "Auto-loading plugin on startup: " << plugin_key;
+    if (!bg_slice) {
+        for (const std::string& plugin_key : plugin_mgr.get_enabled_plugin_keys()) {
+            if (!plugin_mgr.is_plugin_loaded(plugin_key)) {
+                plugin_mgr.load_plugin(plugin_key, false);
+                BOOST_LOG_TRIVIAL(info) << "Auto-loading plugin on startup: " << plugin_key;
+            }
         }
     }
 

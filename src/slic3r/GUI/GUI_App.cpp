@@ -3360,10 +3360,15 @@ bool GUI_App::on_init_inner()
         }
     //}
 
-    // Explorer "Slice in background" context menu: presets are now loaded, so
-    // run the background-slice flow (quick-picker -> headless `--slice` child ->
-    // notify) and exit without ever creating the main window.
+    // Explorer "Slice in background" context menu (cold start, no other instance):
+    // presets are now loaded, so destroy the splash (it would sit on top of the
+    // picker), run the background-slice flow (quick-picker -> headless `--slice`
+    // child -> notify), and exit without ever creating the main window.
     if (init_params != nullptr && !init_params->background_slice_file.empty()) {
+        if (scrn) {
+            scrn->Hide();
+            scrn->Destroy();   // also removes the splash's app-wide event filter
+        }
         BackgroundSlice::run(this, init_params->background_slice_file);
         return false;
     }

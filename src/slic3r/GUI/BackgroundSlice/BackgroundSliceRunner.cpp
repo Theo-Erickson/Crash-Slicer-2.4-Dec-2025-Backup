@@ -138,17 +138,41 @@ void run(GUI_App* app, const std::string& target_file)
     boost::system::error_code ec;
     fs::remove_all(ex.temp_dir, ec);
 
-    // 6. Rename the per-plate g-code to <model>.gcode and report.
+    // 6. Rename the per-plate g-code(s) to reflect the model name, then report.
+    //    The child writes plate_1.gcode, plate_2.gcode, ... A single plate becomes
+    //    <model>.gcode; multiple plates become <model>_plate_N.gcode.
     if (code == 0) {
-        const fs::path plate1 = fs::path(paths.output_dir) / "plate_1.gcode";
-        if (fs::exists(plate1, ec)) {
-            fs::remove(paths.gcode, ec);
-            fs::rename(plate1, paths.gcode, ec);
+        const fs::path    out_dir(paths.output_dir);
+        const std::string stem = fs::path(paths.gcode).stem().string();
+
+        std::vector<std::pair<int, fs::path>> plates;
+        for (int n = 1; ; ++n) {
+            const fs::path p = out_dir / ("plate_" + std::to_string(n) + ".gcode");
+            if (!fs::exists(p, ec))
+                break;
+            plates.emplace_back(n, p);
         }
-        wxMessageBox(wxString::Format(_L("Sliced %s\n\nWrote:\n%s\n%s"),
+
+        std::vector<std::string> written;
+        if (plates.size() == 1) {
+            fs::remove(paths.gcode, ec);
+            fs::rename(plates.front().second, paths.gcode, ec);
+            written.push_back(paths.gcode);
+        } else {
+            for (const auto& pr : plates) {
+                const fs::path dest = out_dir / (stem + "_plate_" + std::to_string(pr.first) + ".gcode");
+                fs::remove(dest, ec);
+                fs::rename(pr.second, dest, ec);
+                written.push_back(dest.string());
+            }
+        }
+
+        std::string files_msg = paths.threemf;
+        for (const std::string& w : written)
+            files_msg += "\n" + w;
+        wxMessageBox(wxString::Format(_L("Sliced %s\n\nWrote:\n%s"),
                                       wxString::FromUTF8(fs::path(target_file).filename().string().c_str()),
-                                      wxString::FromUTF8(paths.gcode.c_str()),
-                                      wxString::FromUTF8(paths.threemf.c_str())),
+                                      wxString::FromUTF8(files_msg.c_str())),
                      _L("Background Slice"), wxICON_INFORMATION);
     } else {
         wxMessageBox(wxString::Format(_L("Background slice failed (exit code %ld)."), code),

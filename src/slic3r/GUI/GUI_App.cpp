@@ -3015,8 +3015,13 @@ bool GUI_App::on_init_inner()
             wxMessageBox("Force using legacy bambu networking plugin because debugger is attached! If the app terminates itself immediately, please delete installed plugin and try again!");
         }
     } */
+    // CrashSlicer: background-slice mode only needs presets to show the quick-picker, then spawns
+    // an isolated --slice child and quits, so skip the slow network agent startup.
+    const bool bg_slice = init_params != nullptr && !init_params->background_slice_file.empty();
+
     copy_network_if_available();
-    on_init_network();
+    if (!bg_slice)
+        on_init_network();
 
     if (m_agent && m_agent->is_user_login()) {
         enable_user_preset_folder(true);

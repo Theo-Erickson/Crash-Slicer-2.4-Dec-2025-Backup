@@ -2,8 +2,10 @@
 
 #include "BgQuickPicker.hpp"
 #include "BgPresetExport.hpp"
+#include "BgPresetCache.hpp"
 #include "slic3r/GUI/GUI_App.hpp"
 #include "slic3r/GUI/I18N.hpp"
+#include "libslic3r/Preset.hpp"
 #include "libslic3r/PresetBundle.hpp"
 #include "libslic3r/BackgroundSlice/BgSlicePaths.hpp"
 #include "libslic3r/BackgroundSlice/BgSliceArgs.hpp"
@@ -17,7 +19,6 @@
 #include <wx/utils.h>
 #include <wx/msgdlg.h>
 #include <wx/busyinfo.h>
-#include <wx/arrstr.h>
 
 #ifdef _WIN32
 #include <windows.h>
@@ -38,46 +39,58 @@ static std::string current_exe_path()
 #endif
 }
 
-void run(GUI_App* app, const std::string& target_file)
+// Build a picker model (visible preset names + selected) from a live bundle.
+static PickerModel model_from_bundle(PresetBundle& bundle)
 {
-    if (app == nullptr || app->preset_bundle == nullptr)
-        return;
-    PresetBundle& bundle = *app->preset_bundle;
+    PickerModel m;
+    auto fill = [](const PresetCollection& coll, std::vector<std::string>& names, std::string& sel) {
+        sel = coll.get_selected_preset_name();
+        for (const Preset& p : coll.get_presets())
+            if (p.is_visible)
+                names.push_back(p.name);
+    };
+    fill(bundle.printers,  m.printers,  m.selected_printer);
+    fill(bundle.prints,    m.processes, m.selected_process);
+    fill(bundle.filaments, m.filaments, m.selected_filament);
+    return m;
+}
 
-    // 1. Pick printer / process / filament.
-    BgQuickPicker dlg(nullptr, bundle);
-    if (dlg.ShowModal() != wxID_OK)
-        return;
+static PickerModel model_from_cache(const PresetCache& c)
+{
+    PickerModel m;
+    for (const CachedPresetItem& it : c.printer.items)  m.printers.push_back(it.name);
+    for (const CachedPresetItem& it : c.process.items)  m.processes.push_back(it.name);
+    for (const CachedPresetItem& it : c.filament.items) m.filaments.push_back(it.name);
+    m.selected_printer  = c.printer.selected;
+    m.selected_process  = c.process.selected;
+    m.selected_filament = c.filament.selected;
+    return m;
+}
 
-    // 2. Export the picked presets to temp JSON for the CLI.
-    ExportedPresetJsons ex = export_presets_for_slice(
-        bundle, dlg.printer_name(), dlg.process_name(), dlg.filament_name());
-    if (!ex.ok) {
-        wxMessageBox(wxString::FromUTF8(("Could not prepare presets: " + ex.error).c_str()),
-                     _L("Background Slice"), wxICON_ERROR);
-        return;
-    }
-
-    // 3. Resolve sibling output paths and build the child command line.
+// Spawn the headless `--slice` child for the given preset JSONs, blocking until
+// it exits, then rename the plate g-code(s) and report. Common backend for both
+// the bundle and cache flows.
+static void execute_slice(const std::string& target_file,
+                          const std::string& machine_json,
+                          const std::string& process_json,
+                          const std::string& filament_json)
+{
     Slic3r::BackgroundSlice::OutputPaths paths =
         Slic3r::BackgroundSlice::resolve_output_paths(target_file);
 
     Slic3r::BackgroundSlice::JobArgsInput in;
     in.exe_path        = current_exe_path();
     in.source_path     = target_file;
-    in.machine_json    = ex.machine_json;
-    in.process_json    = ex.process_json;
-    in.filament_json   = ex.filament_json;
+    in.machine_json    = machine_json;
+    in.process_json    = process_json;
+    in.filament_json   = filament_json;
     in.output_dir      = paths.output_dir;
     in.export_3mf_name = fs::path(paths.threemf).filename().string();
     const std::vector<std::string> args = Slic3r::BackgroundSlice::build_slice_args(in);
 
-    // 4. Run the headless slice child and BLOCK until it exits.
-    // wxExecute(wxEXEC_SYNC) does not reliably block here: this runs inside
-    // GUI_App::on_init_inner, before the main event loop starts, and returns
-    // immediately — so the temp presets were being deleted before the child
-    // could read them. Use CreateProcess + a message-pumping wait, which truly
-    // waits for the child while keeping the busy indicator responsive.
+    // Run the child and BLOCK until it exits. wxExecute(wxEXEC_SYNC) does not
+    // reliably block here (this runs during GUI_App::on_init_inner, before the
+    // main event loop), so use CreateProcess + a message-pumping wait.
     long code = -1;
     {
         wxBusyInfo   busy(_L("Slicing in background…"));
@@ -95,9 +108,7 @@ void run(GUI_App* app, const std::string& target_file)
         std::vector<wchar_t> cmd_buf(cmdline.begin(), cmdline.end());
         cmd_buf.push_back(L'\0');
 
-        BOOST_LOG_TRIVIAL(info) << "[bgslice] exe=" << in.exe_path
-                                << " temp=" << ex.temp_dir
-                                << " cmdline=" << boost::nowide::narrow(cmdline);
+        BOOST_LOG_TRIVIAL(info) << "[bgslice] cmdline=" << boost::nowide::narrow(cmdline);
 
         STARTUPINFOW si;         ZeroMemory(&si, sizeof(si)); si.cb = sizeof(si);
         PROCESS_INFORMATION pi;  ZeroMemory(&pi, sizeof(pi));
@@ -134,13 +145,10 @@ void run(GUI_App* app, const std::string& target_file)
 #endif
     }
 
-    // 5. Clean up temp presets.
+    // Rename the per-plate g-code(s) to reflect the model name, then report.
+    // The child writes plate_1.gcode, plate_2.gcode, ... A single plate becomes
+    // <model>.gcode; multiple plates become <model>_plate_N.gcode.
     boost::system::error_code ec;
-    fs::remove_all(ex.temp_dir, ec);
-
-    // 6. Rename the per-plate g-code(s) to reflect the model name, then report.
-    //    The child writes plate_1.gcode, plate_2.gcode, ... A single plate becomes
-    //    <model>.gcode; multiple plates become <model>_plate_N.gcode.
     if (code == 0) {
         const fs::path    out_dir(paths.output_dir);
         const std::string stem = fs::path(paths.gcode).stem().string();
@@ -178,6 +186,57 @@ void run(GUI_App* app, const std::string& target_file)
         wxMessageBox(wxString::Format(_L("Background slice failed (exit code %ld)."), code),
                      _L("Background Slice"), wxICON_ERROR);
     }
+}
+
+void run(GUI_App* app, const std::string& target_file)
+{
+    if (app == nullptr || app->preset_bundle == nullptr)
+        return;
+    PresetBundle& bundle = *app->preset_bundle;
+
+    BgQuickPicker dlg(nullptr, model_from_bundle(bundle));
+    if (dlg.ShowModal() != wxID_OK)
+        return;
+
+    ExportedPresetJsons ex = export_presets_for_slice(
+        bundle, dlg.printer_name(), dlg.process_name(), dlg.filament_name());
+    if (!ex.ok) {
+        wxMessageBox(wxString::FromUTF8(("Could not prepare presets: " + ex.error).c_str()),
+                     _L("Background Slice"), wxICON_ERROR);
+        return;
+    }
+
+    execute_slice(target_file, ex.machine_json, ex.process_json, ex.filament_json);
+
+    boost::system::error_code ec;
+    fs::remove_all(ex.temp_dir, ec);
+}
+
+void run_from_cache(GUI_App* app, const std::string& target_file, const std::string& cache_dir)
+{
+    (void)app;
+    PresetCache cache = read_preset_cache(cache_dir);
+    if (!cache.ok) {
+        wxMessageBox(_L("The background-slice preset cache is missing or invalid.\n"
+                        "Open OrcaSlicer once to rebuild it, then try again."),
+                     _L("Background Slice"), wxICON_ERROR);
+        return;
+    }
+
+    BgQuickPicker dlg(nullptr, model_from_cache(cache));
+    if (dlg.ShowModal() != wxID_OK)
+        return;
+
+    const std::string mj = cached_json_path(cache, cache.printer,  dlg.printer_name());
+    const std::string pj = cached_json_path(cache, cache.process,  dlg.process_name());
+    const std::string fj = cached_json_path(cache, cache.filament, dlg.filament_name());
+    if (mj.empty() || pj.empty() || fj.empty()) {
+        wxMessageBox(_L("A selected preset was not found in the cache."),
+                     _L("Background Slice"), wxICON_ERROR);
+        return;
+    }
+
+    execute_slice(target_file, mj, pj, fj);
 }
 
 }}} // namespace Slic3r::GUI::BackgroundSlice

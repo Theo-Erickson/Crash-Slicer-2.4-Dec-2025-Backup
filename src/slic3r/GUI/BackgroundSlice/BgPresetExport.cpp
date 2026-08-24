@@ -10,29 +10,21 @@
 
 namespace Slic3r { namespace GUI { namespace BackgroundSlice {
 
-// `type` must be "machine", "process" or "filament": the CLI's --load-settings
-// loader (load_config_file) requires that header field or it rejects the file
-// with CLI_CONFIG_FILE_ERROR. ConfigBase::save_to_json does NOT write it, so we
-// inject it into the exported JSON afterwards.
-static bool save_one(const PresetCollection& coll, const std::string& name,
-                     const std::string& type, const std::string& out_path, std::string& err)
+bool write_preset_json(const Preset& preset, const std::string& type,
+                       const std::string& out_path, std::string& err)
 {
-    const Preset* preset = coll.find_preset(name);
-    if (preset == nullptr) {
-        err = "preset not found: " + name;
-        return false;
-    }
     try {
         // The "from" header decides how the CLI derives the preset's system name for
         // its printer/process compatibility check: "system" -> the preset name (matches
         // compatible_printers), otherwise -> the (here empty) "inherits" value, which
         // makes a system preset look incompatible (CLI_PROCESS_NOT_COMPATIBLE / -17).
         // Export a system preset as "system" so the check passes.
-        const std::string from = preset->is_system ? std::string("system") : std::string("User");
-        // save_to_json is const on DynamicPrintConfig.
-        preset->config.save_to_json(out_path, preset->name, from,
-                                    std::string(SLIC3R_VERSION));
-        // Inject the required "type" header that save_to_json omits.
+        const std::string from = preset.is_system ? std::string("system") : std::string("User");
+        // save_to_json is const on DynamicPrintConfig; it writes name/from/version +
+        // config but NOT the "type" header the CLI's --load-settings loader requires
+        // (missing "type" -> CLI_CONFIG_FILE_ERROR / -5), so inject it afterwards.
+        preset.config.save_to_json(out_path, preset.name, from, std::string(SLIC3R_VERSION));
+
         nlohmann::json j;
         {
             boost::nowide::ifstream in(out_path);
@@ -48,6 +40,17 @@ static bool save_one(const PresetCollection& coll, const std::string& name,
         return false;
     }
     return true;
+}
+
+static bool save_one(const PresetCollection& coll, const std::string& name,
+                     const std::string& type, const std::string& out_path, std::string& err)
+{
+    const Preset* preset = coll.find_preset(name);
+    if (preset == nullptr) {
+        err = "preset not found: " + name;
+        return false;
+    }
+    return write_preset_json(*preset, type, out_path, err);
 }
 
 ExportedPresetJsons export_presets_for_slice(PresetBundle& bundle,

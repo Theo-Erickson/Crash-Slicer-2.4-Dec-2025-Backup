@@ -10,9 +10,59 @@
 #include <boost/log/trivial.hpp>
 #include <nlohmann/json.hpp>
 
+#include <ctime>
+#include <functional>
+
 namespace Slic3r { namespace GUI { namespace BackgroundSlice {
 
 namespace fs = boost::filesystem;
+
+// Cheap fingerprint of the visible presets: per category, the selected name plus
+// every visible preset's name and source-file mtime. Changes when a preset is
+// added/removed/renamed, its selection changes, or its config file is edited —
+// so the cache is only rewritten when it would actually differ.
+static std::string compute_signature(PresetBundle& bundle)
+{
+    std::string sig;
+    auto add = [&](const PresetCollection& coll) {
+        sig += coll.get_selected_preset_name();
+        sig += '\n';
+        for (const Preset& p : coll.get_presets()) {
+            if (!p.is_visible)
+                continue;
+            std::time_t t = 0;
+            if (!p.file.empty()) {
+                boost::system::error_code ec;
+                t = fs::last_write_time(p.file, ec);
+                if (ec) t = 0;
+            }
+            sig += p.name;
+            sig += '|';
+            sig += std::to_string(static_cast<long long>(t));
+            sig += '\n';
+        }
+    };
+    add(bundle.printers);
+    add(bundle.prints);
+    add(bundle.filaments);
+    return std::to_string(std::hash<std::string>{}(sig));
+}
+
+static std::string read_cached_signature(const fs::path& index_path)
+{
+    try {
+        if (!fs::exists(index_path))
+            return std::string();
+        nlohmann::json j;
+        {
+            boost::nowide::ifstream in(index_path.string());
+            in >> j;
+        }
+        return j.value("signature", std::string());
+    } catch (const std::exception&) {
+        return std::string();
+    }
+}
 
 static void write_category(const PresetCollection& coll, const std::string& type,
                            const std::string& cat_dir_name, const fs::path& cache_dir,
@@ -47,11 +97,22 @@ void write_preset_cache(PresetBundle& bundle, const std::string& cache_dir_str)
 {
     try {
         const fs::path cache_dir(cache_dir_str);
+        const fs::path index_path = cache_dir / "index.json";
+
+        // Skip-if-fresh: only rewrite when the presets actually changed, so a
+        // normal launch doesn't re-serialize hundreds of files every time.
+        const std::string signature = compute_signature(bundle);
+        if (!signature.empty() && signature == read_cached_signature(index_path)) {
+            BOOST_LOG_TRIVIAL(info) << "[bgslice] preset cache is fresh, skipping rewrite";
+            return;
+        }
+
         boost::system::error_code ec;
         fs::create_directories(cache_dir, ec);
 
         nlohmann::json j;
-        j["version"] = 1;
+        j["version"]   = 1;
+        j["signature"] = signature;
         write_category(bundle.printers,  "machine",  "printer",  cache_dir, j["printer"]);
         write_category(bundle.prints,    "process",  "process",  cache_dir, j["process"]);
         write_category(bundle.filaments, "filament", "filament", cache_dir, j["filament"]);

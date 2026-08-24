@@ -209,6 +209,8 @@ set(SLIC3R_GUI_SOURCES
     GUI/GUI_App.hpp
     GUI/BackgroundSlice/BgPresetExport.cpp
     GUI/BackgroundSlice/BgPresetExport.hpp
+    GUI/BackgroundSlice/BgPresetCache.cpp
+    GUI/BackgroundSlice/BgPresetCache.hpp
     GUI/BackgroundSlice/BgQuickPicker.cpp
     GUI/BackgroundSlice/BgQuickPicker.hpp
     GUI/BackgroundSlice/BgShellIntegration.cpp

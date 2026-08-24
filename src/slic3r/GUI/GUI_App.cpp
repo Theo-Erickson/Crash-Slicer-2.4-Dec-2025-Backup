@@ -105,6 +105,7 @@
 #include "InstanceCheck.hpp"
 #include "BackgroundSlice/BackgroundSliceRunner.hpp"
 #include "BackgroundSlice/BgShellIntegration.hpp"
+#include "BackgroundSlice/BgPresetCache.hpp"
 #ifdef __APPLE__
 #include "DeepLinkHandlerMac.h"
 #endif
@@ -3019,6 +3020,19 @@ bool GUI_App::on_init_inner()
     // an isolated --slice child and quits, so skip the slow network agent startup.
     const bool bg_slice = init_params != nullptr && !init_params->background_slice_file.empty();
 
+    // Fast path: if a background-slice preset cache exists, drive the quick-picker
+    // straight from it and skip the entire preset/plugin/network load. The cache
+    // is (re)written on every normal launch below.
+    if (bg_slice) {
+        const std::string bgslice_cache_dir =
+            (boost::filesystem::path(Slic3r::data_dir()) / "bgslice_cache").string();
+        if (boost::filesystem::exists(boost::filesystem::path(bgslice_cache_dir) / "index.json")) {
+            if (scrn) { scrn->Hide(); scrn->Destroy(); }
+            BackgroundSlice::run_from_cache(this, init_params->background_slice_file, bgslice_cache_dir);
+            return false;
+        }
+    }
+
     copy_network_if_available();
     if (!bg_slice)
         on_init_network();
@@ -3055,6 +3069,11 @@ bool GUI_App::on_init_inner()
         BackgroundSlice::run(this, init_params->background_slice_file);
         return false;
     }
+
+    // Normal startup: refresh the background-slice preset cache so future
+    // background slices can show the quick-picker without a full preset load.
+    BackgroundSlice::write_preset_cache(*preset_bundle,
+        (boost::filesystem::path(Slic3r::data_dir()) / "bgslice_cache").string());
 
 #ifdef WIN32
     register_win32_device_notification_event();

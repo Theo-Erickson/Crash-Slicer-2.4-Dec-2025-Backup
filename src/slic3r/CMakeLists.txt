@@ -215,6 +215,10 @@ set(SLIC3R_GUI_SOURCES
     GUI/BackgroundSlice/BgQuickPicker.hpp
     GUI/BackgroundSlice/BgShellIntegration.cpp
     GUI/BackgroundSlice/BgShellIntegration.hpp
+    GUI/BackgroundSlice/BgTrayHost.cpp
+    GUI/BackgroundSlice/BgTrayHost.hpp
+    GUI/BackgroundSlice/BgTrayAgent.cpp
+    GUI/BackgroundSlice/BgTrayAgent.hpp
     GUI/BackgroundSlice/BackgroundSliceRunner.cpp
     GUI/BackgroundSlice/BackgroundSliceRunner.hpp
     GUI/GUI_AuxiliaryList.cpp

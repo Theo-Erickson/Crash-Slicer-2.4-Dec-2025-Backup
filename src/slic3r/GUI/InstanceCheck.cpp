@@ -59,6 +59,7 @@ namespace instance_check_internal
 	{
 		std::optional<bool>	should_send;
 		std::string    		cl_string;
+		bool				is_background_slice = false;
 	};
 	static CommandLineAnalysis process_command_line(int argc, char** argv)
 	{
@@ -78,6 +79,7 @@ namespace instance_check_internal
 				// single_instance setting. Keep the token in the forwarded args so the receiver knows
 				// this is a background slice (see handle_message).
 				ret.should_send = true;
+				ret.is_background_slice = true;
 				arguments.emplace_back(token);
 			}
 			else
@@ -351,8 +353,17 @@ bool instance_check(int argc, char** argv, bool app_config_single_instance)
 	// get_lock() creates the lockfile therefore *cla.should_send is checked after
 	if (instance_check_internal::get_lock(lock_name + ".lock", data_dir() + "/cache/") && *cla.should_send) {
 #endif
-		instance_check_internal::send_message(cla.cl_string, lock_name);
-		BOOST_LOG_TRIVIAL(error) << "Instance check: Another instance found. This instance will terminate. Lock file of current running instance is located at " << data_dir() << 
+		const bool delivered = instance_check_internal::send_message(cla.cl_string, lock_name);
+		// A background slice must not be lost: if the running instance could not be
+		// reached (e.g. it is a minimal background-slice host with no forwardable
+		// window, or still starting up), fall through and handle this slice locally
+		// instead of terminating. Overlapping slices then each get their own tray icon
+		// rather than one being silently dropped.
+		if (!delivered && cla.is_background_slice) {
+			BOOST_LOG_TRIVIAL(info) << "Instance check: could not forward background slice to the running instance; handling it locally.";
+			return false;
+		}
+		BOOST_LOG_TRIVIAL(error) << "Instance check: Another instance found. This instance will terminate. Lock file of current running instance is located at " << data_dir() <<
 #ifdef _WIN32
 			"\\cache\\"
 #else // mac & linx

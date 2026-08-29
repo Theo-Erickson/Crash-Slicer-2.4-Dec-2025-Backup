@@ -2,6 +2,7 @@
 #include "OptionsGroup.hpp"
 #include "GUI_App.hpp"
 #include "MainFrame.hpp"
+#include "BackgroundSlice/BgTrayAgent.hpp"
 #include "Plater.hpp"
 #include "MsgDialog.hpp"
 #include "I18N.hpp"
@@ -1792,6 +1793,23 @@ void PreferencesDialog::create_items()
     #endif
             "single_instance");
     g_sizer->Add(item_single_instance);
+
+    std::vector<wxString> BgTrayModes = { _L("Only while slicing"),
+                                          _L("Whenever CrashSlicer is open"),
+                                          _L("On launch, stays until removed") };
+    auto item_bgslice_tray = create_item_combobox(
+        _L("Background-slice tray icon"),
+        _L("When to show the CrashSlicer icon in the notification area: only during an active "
+           "background slice; the whole time CrashSlicer is open; or from launch, kept in the "
+           "tray (CrashSlicer keeps running after the window closes) until you remove it."),
+        "bgslice_tray_icon", BgTrayModes,
+        [](wxString) {
+            // Apply immediately to the live agent (no restart needed).
+            if (MainFrame* mf = wxGetApp().mainframe)
+                if (auto* a = mf->bg_tray_agent())
+                    a->refresh_from_config();
+        });
+    g_sizer->Add(item_bgslice_tray);
 
     auto item_show_splash_scr  = create_item_checkbox(_L("Show splash screen"), _L("Show the splash screen during startup."), "show_splash_screen");
     g_sizer->Add(item_show_splash_scr);

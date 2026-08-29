@@ -53,6 +53,8 @@
 
 #include "BackgroundSlicingProcess.hpp"
 #include "GUI_App.hpp"
+#include "BackgroundSlice/BgTrayAgent.hpp"
+#include "libslic3r/BackgroundSlice/BgTrayMode.hpp"
 #include "UnsavedChangesDialog.hpp"
 #include "MsgDialog.hpp"
 #include "Notebook.hpp"
@@ -587,6 +589,25 @@ DPIFrame(NULL, wxID_ANY, "", wxDefaultPosition, wxDefaultSize, BORDERLESS_FRAME_
             return;
         }
 
+#ifdef __WXMSW__
+        // Resident background-slice tray mode: closing the window keeps CrashSlicer
+        // running in the notification area; only the tray "Quit CrashSlicer" item
+        // (which sets m_bg_tray_force_quit) performs a real exit.
+        if (event.CanVeto() && !m_bg_tray_force_quit && m_bg_tray_agent) {
+            int idx = 2;   // Resident default
+            if (wxGetApp().app_config) {
+                const std::string v = wxGetApp().app_config->get("bgslice_tray_icon");
+                if (!v.empty()) { try { idx = std::stoi(v); } catch (...) { idx = 2; } }
+            }
+            if (Slic3r::BackgroundSlice::tray_is_resident(Slic3r::BackgroundSlice::tray_mode_from_index(idx))) {
+                event.Veto();
+                this->Hide();
+                BOOST_LOG_TRIVIAL(info) << __FUNCTION__ << ": hidden to resident tray instead of exiting";
+                return;
+            }
+        }
+#endif // __WXMSW__
+
         //BBS:
         //if (event.CanVeto() && !wxGetApp().check_and_save_current_preset_changes(_L("Application is closing"), _L("Closing Application while some presets are modified."))) {
         //    event.Veto();
@@ -772,6 +793,23 @@ DPIFrame(NULL, wxID_ANY, "", wxDefaultPosition, wxDefaultSize, BORDERLESS_FRAME_
     
     Bind(EVT_PRINT_STATUS_THEME_CHANGED,
          &MainFrame::OnPrintStatusThemeChanged, this);
+
+#ifdef __WXMSW__
+    // Persistent background-slice tray presence (visibility governed by the
+    // "bgslice_tray_icon" preference). Windows-only for now.
+    m_bg_tray_agent = std::make_unique<Slic3r::GUI::BackgroundSlice::BgTrayAgent>();
+#endif
+}
+
+// Out-of-line: destroys m_bg_tray_agent where BgTrayAgent is a complete type.
+MainFrame::~MainFrame() = default;
+
+void MainFrame::quit_from_tray()
+{
+    // Force a real exit even in resident tray mode: the close handler checks this flag
+    // and skips the "hide to tray" veto.
+    m_bg_tray_force_quit = true;
+    Close(true);
 }
 
 void MainFrame::bind_diff_dialog()

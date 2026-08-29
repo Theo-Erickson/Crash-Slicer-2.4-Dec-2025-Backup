@@ -5486,7 +5486,7 @@ Plater::priv::priv(Plater *q, MainFrame *main_frame)
         // Explorer "Slice in background" was invoked while this instance is running: run the
         // background-slice flow here (quick-picker -> headless child) without disturbing the session.
         for (size_t i = 0; i < evt.data.size(); ++i)
-            Slic3r::GUI::BackgroundSlice::run(&wxGetApp(), evt.data[i].string());
+            Slic3r::GUI::BackgroundSlice::run_warm(&wxGetApp(), evt.data[i].string());
     });
 
     this->q->Bind(EVT_START_DOWNLOAD_OTHER_INSTANCE, [](StartDownloadOtherInstanceEvent& evt) {

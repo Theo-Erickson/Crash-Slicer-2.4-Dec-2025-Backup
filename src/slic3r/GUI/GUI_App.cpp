@@ -2851,6 +2851,24 @@ bool GUI_App::on_init_inner()
         splash_set_text(_L("Loading configuration") + dots);
     }
 
+    // Background-slice fast path (must run BEFORE the heavy preset/bundle/updater
+    // startup below): if the preset cache exists, drive the quick-picker straight from
+    // it and return, without ever building the PresetBundle, reinstalling resource
+    // bundles (the OrcaFilamentLibrary copy_directory_recursively alone costs seconds
+    // and stalls far longer under disk/AV contention), creating the PresetUpdater, or
+    // backing up the user folder. The cache already holds everything the picker and the
+    // headless `--slice` child need. Falls through to the normal path when no cache
+    // exists yet (first run), which then writes the cache for next time.
+    if (init_params != nullptr && !init_params->background_slice_file.empty()) {
+        const std::string bgslice_cache_dir =
+            (boost::filesystem::path(Slic3r::data_dir()) / "bgslice_cache").string();
+        if (boost::filesystem::exists(boost::filesystem::path(bgslice_cache_dir) / "index.json")) {
+            if (has_splash) { splash_destroy(); has_splash = false; }
+            BackgroundSlice::run_cold_from_cache(this, init_params->background_slice_file, bgslice_cache_dir);
+            return false;
+        }
+    }
+
     BOOST_LOG_TRIVIAL(info) << "loading systen presets...";
     preset_bundle = new PresetBundle();
 
@@ -3017,21 +3035,10 @@ bool GUI_App::on_init_inner()
         }
     } */
     // CrashSlicer: background-slice mode only needs presets to show the quick-picker, then spawns
-    // an isolated --slice child and quits, so skip the slow network agent startup.
+    // an isolated --slice child and quits, so skip the slow network agent startup. The bg-slice
+    // cache fast path is handled earlier; reaching here means no cache existed yet, so fall through
+    // the normal load and hand off to run_cold() below, which also writes the cache for next time.
     const bool bg_slice = init_params != nullptr && !init_params->background_slice_file.empty();
-
-    // Fast path: if a background-slice preset cache exists, drive the quick-picker
-    // straight from it and skip the entire preset/plugin/network load. The cache
-    // is (re)written on every normal launch below.
-    if (bg_slice) {
-        const std::string bgslice_cache_dir =
-            (boost::filesystem::path(Slic3r::data_dir()) / "bgslice_cache").string();
-        if (boost::filesystem::exists(boost::filesystem::path(bgslice_cache_dir) / "index.json")) {
-            if (scrn) { scrn->Hide(); scrn->Destroy(); }
-            BackgroundSlice::run_from_cache(this, init_params->background_slice_file, bgslice_cache_dir);
-            return false;
-        }
-    }
 
     copy_network_if_available();
     if (!bg_slice)
@@ -3062,11 +3069,11 @@ bool GUI_App::on_init_inner()
     // picker), run the background-slice flow (quick-picker -> headless `--slice`
     // child -> notify), and exit without ever creating the main window.
     if (init_params != nullptr && !init_params->background_slice_file.empty()) {
-        if (scrn) {
-            scrn->Hide();
-            scrn->Destroy();   // also removes the splash's app-wide event filter
+        if (has_splash) {
+            splash_destroy();   // also removes the splash
+            has_splash = false;
         }
-        BackgroundSlice::run(this, init_params->background_slice_file);
+        BackgroundSlice::run_cold(this, init_params->background_slice_file);
         return false;
     }
 

@@ -58,6 +58,7 @@ class PrintHostQueueDialog;
 class Plater;
 class MainFrame;
 class ParamsDialog;
+namespace BackgroundSlice { class BgTrayAgent; }
 #ifdef __WXGTK__
 class ResizeEdgePanel;
 #endif
@@ -217,7 +218,9 @@ protected:
 
 public:
     MainFrame();
-    ~MainFrame() = default;
+    // Out-of-line so the unique_ptr<BgTrayAgent> member (forward-declared above) is
+    // destroyed where its complete type is visible (defined in MainFrame.cpp).
+    ~MainFrame();
 #ifdef __APPLE__
     bool get_mac_full_screen() { return m_mac_fullscreen; }
 #endif
@@ -266,6 +269,12 @@ public:
 	void 		shutdown();
 
     Plater*     plater() { return m_plater; }
+
+    // Persistent background-slice tray icon (Windows-only; null elsewhere).
+    Slic3r::GUI::BackgroundSlice::BgTrayAgent* bg_tray_agent() { return m_bg_tray_agent.get(); }
+    // Called from the tray "Quit CrashSlicer" item: force a real exit even in the
+    // resident tray mode (which otherwise hides the window instead of closing).
+    void quit_from_tray();
 
     // BBS
     BBLTopbar* topbar() { return m_topbar; }
@@ -434,6 +443,12 @@ public:
 #ifdef __APPLE__
     std::unique_ptr<wxTaskBarIcon> m_taskbar_icon;
 #endif // __APPLE__
+
+    // Persistent notification-area presence for background slicing (Windows-only).
+    std::unique_ptr<Slic3r::GUI::BackgroundSlice::BgTrayAgent> m_bg_tray_agent;
+    // Set by quit_from_tray() so the close handler performs a real exit rather than
+    // hiding to the resident tray icon.
+    bool m_bg_tray_force_quit = false;
 
 #ifdef _WIN32
     void*				m_hDeviceNotify { nullptr };

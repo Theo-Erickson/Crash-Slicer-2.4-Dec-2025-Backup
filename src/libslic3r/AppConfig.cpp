@@ -171,6 +171,9 @@ void AppConfig::set_defaults()
         if (get("single_instance").empty())
             set_bool("single_instance", false);
 
+        if (get("bgslice_tray_icon").empty())
+            set("bgslice_tray_icon", "2");   // 2 = Resident (on launch, stays until removed)
+
 #ifdef SUPPORT_REMEMBER_OUTPUT_PATH
         if (get("remember_output_path").empty())
             set_bool("remember_output_path", true);

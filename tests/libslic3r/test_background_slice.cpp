@@ -4,8 +4,12 @@
 #include "libslic3r/BackgroundSlice/BgSlicePaths.hpp"
 #include "libslic3r/BackgroundSlice/BgSliceArgs.hpp"
 #include "libslic3r/BackgroundSlice/BgGcodeStats.hpp"
+#include "libslic3r/BackgroundSlice/BgTrayMode.hpp"
+#include "libslic3r/BackgroundSlice/RecentSlices.hpp"
 
 #include <algorithm>
+#include <boost/filesystem.hpp>
+#include <boost/nowide/fstream.hpp>
 
 using namespace Slic3r::BackgroundSlice;
 
@@ -19,28 +23,31 @@ static bool contains_pair(const std::vector<std::string>& a,
     return false;
 }
 
-TEST_CASE("resolve_output_paths derives sibling gcode and 3mf paths from an STL source", "[BackgroundSlice]") {
+TEST_CASE("resolve_output_paths groups outputs in a per-file folder from an STL source", "[BackgroundSlice]") {
     OutputPaths paths = resolve_output_paths("C:/models/benchy.stl");
 
-    CHECK(paths.output_dir == "C:/models");
-    CHECK(paths.gcode == "C:/models/benchy.gcode");
-    CHECK(paths.threemf == "C:/models/benchy.3mf");
+    CHECK(paths.output_dir  == "C:/models/benchy");
+    CHECK(paths.gcode       == "C:/models/benchy/benchy.gcode");
+    CHECK(paths.threemf     == "C:/models/benchy/benchy.3mf");
+    CHECK(paths.source_copy == "C:/models/benchy/benchy.stl");
 }
 
-TEST_CASE("resolve_output_paths guards against overwriting a 3mf source", "[BackgroundSlice]") {
+TEST_CASE("resolve_output_paths keeps the sliced 3mf distinct from a copied 3mf source", "[BackgroundSlice]") {
     OutputPaths paths = resolve_output_paths("C:/models/part.3mf");
 
-    CHECK(paths.output_dir == "C:/models");
-    CHECK(paths.gcode == "C:/models/part.gcode");
-    CHECK(paths.threemf == "C:/models/part (sliced).3mf");
+    CHECK(paths.output_dir  == "C:/models/part");
+    CHECK(paths.gcode       == "C:/models/part/part.gcode");
+    CHECK(paths.threemf     == "C:/models/part/part (sliced).3mf");   // != the copied original
+    CHECK(paths.source_copy == "C:/models/part/part.3mf");
 }
 
 TEST_CASE("resolve_output_paths treats an uppercase extension case-insensitively", "[BackgroundSlice]") {
     OutputPaths paths = resolve_output_paths("C:/m/Cube.STL");
 
-    CHECK(paths.output_dir == "C:/m");
-    CHECK(paths.gcode == "C:/m/Cube.gcode");
-    CHECK(paths.threemf == "C:/m/Cube.3mf");
+    CHECK(paths.output_dir  == "C:/m/Cube");
+    CHECK(paths.gcode       == "C:/m/Cube/Cube.gcode");
+    CHECK(paths.threemf     == "C:/m/Cube/Cube.3mf");
+    CHECK(paths.source_copy == "C:/m/Cube/Cube.STL");   // original filename/case preserved
 }
 
 // --- BgSliceArgs -----------------------------------------------------------
@@ -91,4 +98,85 @@ TEST_CASE("parse_gcode_stats leaves has_* false when the comments are absent", "
     BgGcodeStats s = parse_gcode_stats("G1 X0 Y0\nG1 X1 Y1\n");
     CHECK_FALSE(s.has_weight);
     CHECK_FALSE(s.has_time);
+}
+
+// --- BgTrayMode ------------------------------------------------------------
+
+TEST_CASE("tray_should_be_visible follows the mode", "[BackgroundSlice]") {
+    CHECK(tray_should_be_visible(TrayIconMode::WhileAppOpen, false) == true);
+    CHECK(tray_should_be_visible(TrayIconMode::WhileAppOpen, true)  == true);
+    CHECK(tray_should_be_visible(TrayIconMode::Resident,     false) == true);
+    CHECK(tray_should_be_visible(TrayIconMode::Resident,     true)  == true);
+    CHECK(tray_should_be_visible(TrayIconMode::OnlyWhileSlicing, false) == false);
+    CHECK(tray_should_be_visible(TrayIconMode::OnlyWhileSlicing, true)  == true);
+}
+
+TEST_CASE("tray_is_resident only for the resident mode", "[BackgroundSlice]") {
+    CHECK(tray_is_resident(TrayIconMode::Resident)         == true);
+    CHECK(tray_is_resident(TrayIconMode::WhileAppOpen)     == false);
+    CHECK(tray_is_resident(TrayIconMode::OnlyWhileSlicing) == false);
+}
+
+TEST_CASE("tray_mode_from_index maps config indices, clamping unknowns to Resident", "[BackgroundSlice]") {
+    CHECK(tray_mode_from_index(0) == TrayIconMode::OnlyWhileSlicing);
+    CHECK(tray_mode_from_index(1) == TrayIconMode::WhileAppOpen);
+    CHECK(tray_mode_from_index(2) == TrayIconMode::Resident);
+    CHECK(tray_mode_from_index(99) == TrayIconMode::Resident);
+    CHECK(tray_mode_from_index(-1) == TrayIconMode::Resident);
+}
+
+// --- RecentSlices ----------------------------------------------------------
+
+static std::string temp_recent_path() {
+    boost::filesystem::path p =
+        boost::filesystem::temp_directory_path() /
+        boost::filesystem::unique_path("bgslice_recent_%%%%%%.json");
+    return p.string();
+}
+
+TEST_CASE("load_recent returns empty for a missing file", "[BackgroundSlice]") {
+    CHECK(load_recent("C:/definitely/not/here/nope.json").empty());
+}
+
+TEST_CASE("append_recent prepends newest and round-trips", "[BackgroundSlice]") {
+    const std::string path = temp_recent_path();
+
+    RecentSliceEntry a; a.when = "1:00 PM"; a.source = "C:/m/a.stl";
+    a.outputs = {"C:/m/a.gcode"}; a.ok = true; a.exit_code = 0;
+    RecentSliceEntry b; b.when = "1:05 PM"; b.source = "C:/m/b.3mf";
+    b.outputs = {"C:/m/b.gcode", "C:/m/b (sliced).3mf"}; b.ok = true; b.exit_code = 0;
+
+    append_recent(path, a, 15);
+    append_recent(path, b, 15);
+
+    std::vector<RecentSliceEntry> got = load_recent(path);
+    REQUIRE(got.size() == 2);
+    CHECK(got[0].source == "C:/m/b.3mf");        // newest first
+    CHECK(got[0].outputs.size() == 2);
+    CHECK(got[1].source == "C:/m/a.stl");
+    CHECK(got[1].ok == true);
+
+    boost::filesystem::remove(path);
+}
+
+TEST_CASE("append_recent truncates to the cap", "[BackgroundSlice]") {
+    const std::string path = temp_recent_path();
+    for (int i = 0; i < 5; ++i) {
+        RecentSliceEntry e; e.when = std::to_string(i);
+        e.source = "C:/m/" + std::to_string(i) + ".stl";
+        e.ok = true;
+        append_recent(path, e, 3);
+    }
+    std::vector<RecentSliceEntry> got = load_recent(path);
+    REQUIRE(got.size() == 3);
+    CHECK(got[0].source == "C:/m/4.stl");   // newest kept
+    CHECK(got[2].source == "C:/m/2.stl");   // oldest kept
+    boost::filesystem::remove(path);
+}
+
+TEST_CASE("load_recent tolerates an invalid file", "[BackgroundSlice]") {
+    const std::string path = temp_recent_path();
+    { boost::nowide::ofstream f(path.c_str()); f << "{ not json"; }
+    CHECK(load_recent(path).empty());
+    boost::filesystem::remove(path);
 }

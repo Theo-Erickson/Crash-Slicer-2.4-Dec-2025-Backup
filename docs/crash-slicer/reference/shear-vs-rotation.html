@@ -1,0 +1,1001 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Shear vs Rotation: tilted-planar slicing transforms</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600&family=IBM+Plex+Sans+Condensed:wght@500;600;700&family=IBM+Plex+Sans:wght@400;500&display=swap" rel="stylesheet">
+<style>
+  /* ---------------------------------------------------------------
+     Token system. Drafting-paper ground, two ink channels.
+     Channel A (orange) = shear. Channel B (blue) = rotation.
+     Every color below is used; nothing decorative.
+     --------------------------------------------------------------- */
+  :root {
+    --paper:      #EFF1EE;
+    --paper-deep: #E4E7E3;
+    --grid:       #D8DDD8;
+    --ink:        #14171A;
+    --ink-soft:   #5C666B;
+    --graphite:   #9AA3A6;
+    --shear:      #E0561B;
+    --rotate:     #1E49C9;
+    --rule:       #C4CBC4;
+
+    --display: "IBM Plex Sans Condensed", system-ui, sans-serif;
+    --body:    "IBM Plex Sans", system-ui, sans-serif;
+    --mono:    "IBM Plex Mono", ui-monospace, monospace;
+  }
+
+  * { box-sizing: border-box; }
+
+  html, body { margin: 0; padding: 0; }
+
+  body {
+    background-color: var(--paper);
+    /* Faint plotter grid. 5mm minor squares at drawing scale. */
+    background-image:
+      linear-gradient(var(--grid) 1px, transparent 1px),
+      linear-gradient(90deg, var(--grid) 1px, transparent 1px);
+    background-size: 22px 22px;
+    color: var(--ink);
+    font-family: var(--body);
+    font-size: 15px;
+    line-height: 1.55;
+    -webkit-font-smoothing: antialiased;
+  }
+
+  .sheet {
+    max-width: 1100px;
+    margin: 0 auto;
+    padding: 28px 18px 72px;
+  }
+
+  /* ---------------------------- header ---------------------------- */
+
+  .eyebrow {
+    font-family: var(--mono);
+    font-size: 11px;
+    letter-spacing: 0.14em;
+    text-transform: uppercase;
+    color: var(--ink-soft);
+    margin: 0 0 10px;
+  }
+
+  h1 {
+    font-family: var(--display);
+    font-weight: 700;
+    font-size: clamp(30px, 7vw, 52px);
+    line-height: 0.98;
+    letter-spacing: -0.015em;
+    margin: 0 0 14px;
+  }
+
+  h1 .a { color: var(--shear); }
+  h1 .b { color: var(--rotate); }
+
+  .thesis {
+    max-width: 62ch;
+    margin: 0 0 26px;
+    color: var(--ink-soft);
+  }
+
+  /* ---------------------------- control --------------------------- */
+  /* The slider is the hero. It is the only input on the page. */
+
+  .control {
+    border: 1.5px solid var(--ink);
+    background: var(--paper-deep);
+    padding: 16px 18px 18px;
+    margin-bottom: 30px;
+  }
+
+  .control-top {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 12px;
+    margin-bottom: 12px;
+  }
+
+  .control-label {
+    font-family: var(--mono);
+    font-size: 11px;
+    letter-spacing: 0.12em;
+    text-transform: uppercase;
+    color: var(--ink-soft);
+  }
+
+  .readout {
+    font-family: var(--display);
+    font-weight: 700;
+    font-size: 34px;
+    line-height: 1;
+    font-variant-numeric: tabular-nums;
+  }
+
+  input[type=range] {
+    -webkit-appearance: none;
+    appearance: none;
+    width: 100%;
+    height: 26px;
+    background: transparent;
+    margin: 0;
+    display: block;
+  }
+  input[type=range]::-webkit-slider-runnable-track {
+    height: 3px;
+    background: var(--ink);
+  }
+  input[type=range]::-moz-range-track {
+    height: 3px;
+    background: var(--ink);
+  }
+  input[type=range]::-webkit-slider-thumb {
+    -webkit-appearance: none;
+    width: 26px; height: 26px;
+    margin-top: -11.5px;
+    border-radius: 50%;
+    background: var(--paper);
+    border: 2.5px solid var(--ink);
+    cursor: pointer;
+  }
+  input[type=range]::-moz-range-thumb {
+    width: 22px; height: 22px;
+    border-radius: 50%;
+    background: var(--paper);
+    border: 2.5px solid var(--ink);
+    cursor: pointer;
+  }
+  input[type=range]:focus-visible { outline: 2px solid var(--shear); outline-offset: 4px; }
+
+  .ticks {
+    display: flex;
+    justify-content: space-between;
+    font-family: var(--mono);
+    font-size: 10.5px;
+    color: var(--ink-soft);
+    margin-top: 2px;
+  }
+
+  .zone-note {
+    font-family: var(--mono);
+    font-size: 11px;
+    color: var(--ink-soft);
+    margin-top: 10px;
+    padding-top: 10px;
+    border-top: 1px dashed var(--rule);
+  }
+  .zone-note strong { color: var(--ink); font-weight: 600; }
+
+  /* ---------------------------- panels ---------------------------- */
+
+  .panels {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 18px;
+    margin-bottom: 34px;
+  }
+  @media (max-width: 800px) {
+    .panels { grid-template-columns: 1fr; }
+  }
+
+  .panel {
+    border: 1.5px solid var(--ink);
+    background: var(--paper);
+    display: flex;
+    flex-direction: column;
+  }
+
+  .panel-head {
+    display: flex;
+    align-items: baseline;
+    gap: 10px;
+    padding: 11px 14px;
+    border-bottom: 1.5px solid var(--ink);
+  }
+
+  .panel-num {
+    font-family: var(--mono);
+    font-size: 11px;
+    font-weight: 600;
+    letter-spacing: 0.1em;
+    padding: 2px 6px;
+    color: var(--paper);
+  }
+  .panel.shear  .panel-num { background: var(--shear); }
+  .panel.rotate .panel-num { background: var(--rotate); }
+
+  .panel-name {
+    font-family: var(--display);
+    font-weight: 700;
+    font-size: 21px;
+    letter-spacing: -0.01em;
+  }
+
+  .panel-eq {
+    font-family: var(--mono);
+    font-size: 11.5px;
+    color: var(--ink-soft);
+    margin-left: auto;
+  }
+
+  svg { display: block; width: 100%; height: auto; }
+
+  .fig-cap {
+    font-family: var(--mono);
+    font-size: 10.5px;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+    color: var(--ink-soft);
+    padding: 8px 14px 0;
+  }
+
+  /* Title block, borrowed straight from a drawing sheet. */
+  .titleblock {
+    margin-top: auto;
+    border-top: 1.5px solid var(--ink);
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+  }
+  .tb-cell {
+    padding: 8px 12px 9px;
+    border-right: 1px solid var(--rule);
+    border-bottom: 1px solid var(--rule);
+  }
+  .tb-cell:nth-child(2n) { border-right: none; }
+  .tb-key {
+    font-family: var(--mono);
+    font-size: 9.5px;
+    letter-spacing: 0.1em;
+    text-transform: uppercase;
+    color: var(--ink-soft);
+    display: block;
+  }
+  .tb-val {
+    font-family: var(--mono);
+    font-size: 14px;
+    font-weight: 500;
+    font-variant-numeric: tabular-nums;
+  }
+  .tb-val.flag-ok   { color: var(--shear); }
+  .tb-val.flag-bad  { color: var(--rotate); }
+
+  /* ---------------------------- sections -------------------------- */
+
+  h2 {
+    font-family: var(--display);
+    font-weight: 700;
+    font-size: 13px;
+    letter-spacing: 0.16em;
+    text-transform: uppercase;
+    margin: 0 0 14px;
+    padding-bottom: 8px;
+    border-bottom: 1.5px solid var(--ink);
+  }
+
+  section { margin-bottom: 36px; }
+
+  /* comparison table */
+  table {
+    width: 100%;
+    border-collapse: collapse;
+    font-size: 14px;
+  }
+  th, td {
+    text-align: left;
+    padding: 10px 12px;
+    border-bottom: 1px solid var(--rule);
+    vertical-align: top;
+  }
+  thead th {
+    font-family: var(--mono);
+    font-size: 10.5px;
+    letter-spacing: 0.1em;
+    text-transform: uppercase;
+    color: var(--ink-soft);
+    border-bottom: 1.5px solid var(--ink);
+  }
+  thead th.c-shear  { color: var(--shear); }
+  thead th.c-rotate { color: var(--rotate); }
+  td.prop { font-weight: 500; width: 26%; }
+  td.v-shear  { width: 37%; }
+  td.v-rotate { width: 37%; color: var(--ink-soft); }
+
+  @media (max-width: 700px) {
+    table, thead, tbody, tr, td, th { display: block; }
+    thead { display: none; }
+    tr { border-bottom: 1.5px solid var(--ink); padding: 6px 0 10px; }
+    td { border: none; padding: 3px 0; }
+    td.prop {
+      width: auto;
+      font-family: var(--display);
+      font-size: 17px;
+      font-weight: 700;
+      padding-top: 8px;
+    }
+    td.v-shear, td.v-rotate { width: auto; padding-left: 14px; border-left: 3px solid; }
+    td.v-shear  { border-color: var(--shear); }
+    td.v-rotate { border-color: var(--rotate); }
+    td.v-shear::before  { content: "Shear "; font-family: var(--mono); font-size: 10px; letter-spacing: .1em; text-transform: uppercase; color: var(--shear); display: block; }
+    td.v-rotate::before { content: "Rotation "; font-family: var(--mono); font-size: 10px; letter-spacing: .1em; text-transform: uppercase; color: var(--rotate); display: block; }
+  }
+
+  /* effort bars */
+  .work { border-top: 1.5px solid var(--ink); }
+  .work-row {
+    display: grid;
+    grid-template-columns: 1fr 84px 84px;
+    gap: 10px;
+    align-items: center;
+    padding: 11px 0 12px;
+    border-bottom: 1px solid var(--rule);
+  }
+  .work-head {
+    font-family: var(--mono);
+    font-size: 10px;
+    letter-spacing: 0.1em;
+    text-transform: uppercase;
+    color: var(--ink-soft);
+    border-bottom: 1.5px solid var(--ink);
+    padding-bottom: 6px;
+  }
+  .work-head span:nth-child(2) { color: var(--shear); }
+  .work-head span:nth-child(3) { color: var(--rotate); }
+  .work-name { font-weight: 500; }
+  .work-note { display: block; font-size: 12.5px; color: var(--ink-soft); line-height: 1.4; }
+
+  .bar { display: flex; gap: 3px; align-items: center; }
+  .bar i {
+    display: block;
+    width: 9px; height: 16px;
+    border: 1px solid var(--ink);
+    background: transparent;
+  }
+  .bar.s i.on { background: var(--shear); border-color: var(--shear); }
+  .bar.r i.on { background: var(--rotate); border-color: var(--rotate); }
+  .bar em {
+    font-family: var(--mono);
+    font-size: 10px;
+    font-style: normal;
+    color: var(--ink-soft);
+    margin-left: 3px;
+  }
+  .bar.none {
+    font-family: var(--mono);
+    font-size: 11px;
+    color: var(--ink-soft);
+  }
+
+  .total {
+    display: grid;
+    grid-template-columns: 1fr 84px 84px;
+    gap: 10px;
+    padding: 13px 0 0;
+    font-family: var(--display);
+    font-weight: 700;
+    font-size: 15px;
+  }
+  .total .t-s { color: var(--shear); }
+  .total .t-r { color: var(--rotate); }
+
+  .verdict {
+    border: 1.5px solid var(--ink);
+    border-left: 7px solid var(--shear);
+    padding: 16px 18px;
+    background: var(--paper-deep);
+  }
+  .verdict p { margin: 0 0 9px; }
+  .verdict p:last-child { margin-bottom: 0; }
+  .verdict .kicker {
+    font-family: var(--display);
+    font-weight: 700;
+    font-size: 19px;
+  }
+
+  code {
+    font-family: var(--mono);
+    font-size: 0.88em;
+    background: var(--paper-deep);
+    padding: 1px 4px;
+  }
+
+  @media (prefers-reduced-motion: no-preference) {
+    .panel svg * { transition: none; }
+  }
+</style>
+</head>
+<body>
+<div class="sheet">
+
+  <p class="eyebrow">Crash slicer / tilted-planar section transform</p>
+  <h1>Same tilted planes.<br><span class="a">Shear</span> and <span class="b">rotation</span><br>disagree on everything else.</h1>
+  <p class="thesis">
+    Both transforms turn a horizontal slicing plane into a plane tilted by theta, so both print the same
+    part with the same layer orientation. The difference is what happens to the coordinates on the way
+    there: the spacing convention, the wall angles the slicer thinks it sees, and whether the toolpath
+    keeps its XY position. Drag the angle to watch them separate.
+  </p>
+
+  <div class="control">
+    <div class="control-top">
+      <span class="control-label">Section tilt angle, theta</span>
+      <span class="readout"><span id="angleOut">20</span>&#176;</span>
+    </div>
+    <input id="angle" type="range" min="0" max="35" step="1" value="20"
+           aria-label="Section tilt angle in degrees">
+    <div class="ticks"><span>0&#176;</span><span>10&#176;</span><span>20&#176;</span><span>30&#176;</span><span>35&#176;</span></div>
+    <p class="zone-note" id="zoneNote"></p>
+  </div>
+
+  <div class="panels">
+
+    <!-- ============ CHANNEL A: SHEAR ============ -->
+    <div class="panel shear">
+      <div class="panel-head">
+        <span class="panel-num">A</span>
+        <span class="panel-name">Shear</span>
+        <span class="panel-eq">z&#8242; = z + x&#183;tan&#952;</span>
+      </div>
+      <svg id="svgShearMachine" viewBox="0 0 400 250" role="img"
+           aria-label="Cross section of a part printed with sheared layers, showing constant vertical gap"></svg>
+      <p class="fig-cap">Fig A1 &#183; machine space, what the nozzle traces</p>
+      <svg id="svgShearSliced" viewBox="0 0 400 190" role="img"
+           aria-label="The pre-deformed upper section as the slicer sees it, walls still vertical"></svg>
+      <p class="fig-cap">Fig A2 &#183; slice space, the pre-deformed upper section</p>
+      <div class="titleblock">
+        <div class="tb-cell"><span class="tb-key">Vertical gap</span><span class="tb-val flag-ok" id="sGapV"></span></div>
+        <div class="tb-cell"><span class="tb-key">Flow correction</span><span class="tb-val flag-ok" id="sFlow"></span></div>
+        <div class="tb-cell"><span class="tb-key">Wall angle in slice space</span><span class="tb-val flag-ok" id="sWall"></span></div>
+        <div class="tb-cell"><span class="tb-key">XY footprint</span><span class="tb-val flag-ok" id="sFoot"></span></div>
+      </div>
+    </div>
+
+    <!-- ============ CHANNEL B: ROTATION ============ -->
+    <div class="panel rotate">
+      <div class="panel-head">
+        <span class="panel-num">B</span>
+        <span class="panel-name">Rotation</span>
+        <span class="panel-eq">R<sub>y</sub>(&#952;)</span>
+      </div>
+      <svg id="svgRotMachine" viewBox="0 0 400 250" role="img"
+           aria-label="Cross section of a part printed with rotated layers, showing enlarged vertical gap"></svg>
+      <p class="fig-cap">Fig B1 &#183; machine space, what the nozzle traces</p>
+      <svg id="svgRotSliced" viewBox="0 0 400 190" role="img"
+           aria-label="The pre-rotated upper section as the slicer sees it, walls now overhanging"></svg>
+      <p class="fig-cap">Fig B2 &#183; slice space, the pre-rotated upper section</p>
+      <div class="titleblock">
+        <div class="tb-cell"><span class="tb-key">Vertical gap</span><span class="tb-val flag-bad" id="rGapV"></span></div>
+        <div class="tb-cell"><span class="tb-key">Flow correction</span><span class="tb-val flag-bad" id="rFlow"></span></div>
+        <div class="tb-cell"><span class="tb-key">Wall angle in slice space</span><span class="tb-val flag-bad" id="rWall"></span></div>
+        <div class="tb-cell"><span class="tb-key">XY footprint</span><span class="tb-val flag-bad" id="rFoot"></span></div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ============ COMPARISON ============ -->
+  <section>
+    <h2>Where they differ</h2>
+    <table>
+      <thead>
+        <tr>
+          <th>Property</th>
+          <th class="c-shear">Shear</th>
+          <th class="c-rotate">Rotation</th>
+        </tr>
+      </thead>
+      <tbody>
+        <tr>
+          <td class="prop">Nozzle-to-layer gap</td>
+          <td class="v-shear">Constant h, measured vertically. That is the axis the nozzle actually squishes along, so the bead is identical to a planar one.</td>
+          <td class="v-rotate">Constant h measured perpendicular to the plane, which means h/cos&#952; vertically. The nozzle sits too high and under-squishes.</td>
+        </tr>
+        <tr>
+          <td class="prop">Flow compensation</td>
+          <td class="v-shear">None. Volume between two sheared planes over a given XY length is exactly width &#215; h &#215; length.</td>
+          <td class="v-rotate">Needs a 1/cos&#952; correction, or a layer height set to h&#183;cos&#952; to compensate.</td>
+        </tr>
+        <tr>
+          <td class="prop">XY of a toolpath point</td>
+          <td class="v-shear">Unchanged. Only Z moves, which is exactly what <code>Polyline3</code> and the existing <code>z_contoured</code> path already express.</td>
+          <td class="v-rotate">Moves as a function of Z. <code>ExtrusionPath</code> has no way to carry an XY delta, so this needs a new path type and new emission code.</td>
+        </tr>
+        <tr>
+          <td class="prop">Vertical walls in slice space</td>
+          <td class="v-shear">Stay vertical. Overhang detection, bridging, and support generation all see the truth.</td>
+          <td class="v-rotate">Lean by &#952;. Orca reads them as overhangs and starts generating supports and slowdowns that the real part does not need.</td>
+        </tr>
+        <tr>
+          <td class="prop">Bed footprint in slice space</td>
+          <td class="v-shear">Identical to the real part, so plate bounds and collision checks stay meaningful.</td>
+          <td class="v-rotate">Grows to W&#183;cos&#952; + H&#183;sin&#952;. Slice-space bounds no longer correspond to anything on the plate.</td>
+        </tr>
+        <tr>
+          <td class="prop">Section interface</td>
+          <td class="v-shear">The tilted layers ramp onto the flat top of the section below, straight out of the transform.</td>
+          <td class="v-rotate">Same behavior, but the rotated frame makes the ramp geometry harder to reason about and to clip.</td>
+        </tr>
+        <tr>
+          <td class="prop">Perpendicular bead spacing</td>
+          <td class="v-shear">h&#183;cos&#952;, so beads are slightly tighter than nominal. At 20&#176; that is a 6% over-squish, which reads as marginally better bonding.</td>
+          <td class="v-rotate">Exactly h, which is the textbook-correct answer for a nozzle that tilts with the plane. Your nozzle does not tilt.</td>
+        </tr>
+      </tbody>
+    </table>
+  </section>
+
+  <!-- ============ COMPLEXITY ============ -->
+  <section>
+    <h2>Complexity expectations</h2>
+    <div class="work">
+      <div class="work-row work-head">
+        <span>Work item</span><span>Shear</span><span>Rotation</span>
+      </div>
+
+      <div class="work-row">
+        <div>
+          <span class="work-name">Config options and section UI</span>
+          <span class="work-note">Angle and direction per Z band, hung off <code>layer_config_ranges</code>. Identical either way.</span>
+        </div>
+        <div class="bar s" data-n="1"></div>
+        <div class="bar r" data-n="1"></div>
+      </div>
+
+      <div class="work-row">
+        <div>
+          <span class="work-name">Cut mesh at section planes</span>
+          <span class="work-note">Reuses existing cut infrastructure. Identical either way.</span>
+        </div>
+        <div class="bar s" data-n="1"></div>
+        <div class="bar r" data-n="1"></div>
+      </div>
+
+      <div class="work-row">
+        <div>
+          <span class="work-name">Per-section slicing transform</span>
+          <span class="work-note">Compose into <code>MeshSlicingParamsEx::trafo</code>, then concatenate the layer stacks with offset Z ladders.</span>
+        </div>
+        <div class="bar s" data-n="2"></div>
+        <div class="bar r" data-n="2"></div>
+      </div>
+
+      <div class="work-row">
+        <div>
+          <span class="work-name">Toolpath transform step</span>
+          <span class="work-note">Shear writes a Z offset per point, a near-clone of <code>ContourZ.cpp</code>. Rotation has to move XY too, which nothing in the extrusion tree can carry.</span>
+        </div>
+        <div class="bar s" data-n="2"></div>
+        <div class="bar r" data-n="5"></div>
+      </div>
+
+      <div class="work-row">
+        <div>
+          <span class="work-name">G-code emission</span>
+          <span class="work-note">Shear rides the existing <code>z_contoured</code> branch in <code>GCode.cpp</code>. Rotation needs a parallel branch plus its own flow math.</span>
+        </div>
+        <div class="bar s none">none</div>
+        <div class="bar r" data-n="3"></div>
+      </div>
+
+      <div class="work-row">
+        <div>
+          <span class="work-name">Overhang and support suppression</span>
+          <span class="work-note">Only rotation needs it: every vertical wall in a tilted section reads as a &#952; overhang and pulls in supports.</span>
+        </div>
+        <div class="bar s none">none</div>
+        <div class="bar r" data-n="4"></div>
+      </div>
+
+      <div class="work-row">
+        <div>
+          <span class="work-name">Travel and Z-hop in a tilted layer</span>
+          <span class="work-note">The genuinely new work, and the same for both. A 20&#176; tilt across 120mm means 44mm of Z variation inside one logical layer.</span>
+        </div>
+        <div class="bar s" data-n="4"></div>
+        <div class="bar r" data-n="4"></div>
+      </div>
+
+      <div class="work-row">
+        <div>
+          <span class="work-name">Preview and layer slider</span>
+          <span class="work-note"><code>GCodeProcessor</code> already renders arbitrary XYZ. Layer detection keys on Z and needs a look.</span>
+        </div>
+        <div class="bar s" data-n="2"></div>
+        <div class="bar r" data-n="2"></div>
+      </div>
+
+      <div class="total">
+        <span>Rough total</span>
+        <span class="t-s">12 units</span>
+        <span class="t-r">22 units</span>
+      </div>
+    </div>
+  </section>
+
+  <section>
+    <h2>Verdict</h2>
+    <div class="verdict">
+      <p class="kicker">Shear, and it is not close.</p>
+      <p>
+        Rotation is the answer for a machine whose nozzle tilts with the plane. On a P1S the nozzle is
+        bolted vertical, so rotation buys a spacing convention that does not match the physics, and
+        charges you a new extrusion path type, a second G-code branch, and a fight with support
+        generation to get it.
+      </p>
+      <p>
+        Shear costs roughly half as much and lands on machinery that already ships in Orca. The one
+        thing you give up is that perpendicular bead spacing becomes h&#183;cos&#952; rather than h. At the
+        angles this printer can physically reach, that is a few percent of extra squish, which is on the
+        good side of wrong.
+      </p>
+    </div>
+  </section>
+
+</div>
+
+<script>
+(function () {
+  "use strict";
+
+  // -----------------------------------------------------------------
+  // Part geometry, in millimetres of model space.
+  // A plain block is deliberate: the story is the layer family,
+  // not the silhouette, and a rectangle keeps the eye on the lines.
+  // -----------------------------------------------------------------
+  var W  = 120;   // part width in X
+  var H  = 64;    // total part height
+  var ZC = 24;    // section cut plane, bottom section stays at 0 degrees
+  var HL = 4;     // layer height, exaggerated so individual layers read
+
+  // Drawing transform for the machine-space figures.
+  var MACH = { ox: 44, oy: 214, s: 2.62 };
+  // Drawing transform for the smaller slice-space figures.
+  var SLICE = { ox: 40, oy: 150, s: 1.62 };
+
+  function px(t, x) { return t.ox + x * t.s; }
+  function py(t, z) { return t.oy - z * t.s; }
+
+  // Tiny SVG element builder. Keeps the drawing code readable.
+  function el(name, attrs, text) {
+    var n = document.createElementNS("http://www.w3.org/2000/svg", name);
+    for (var k in attrs) {
+      if (attrs[k] !== null && attrs[k] !== undefined) n.setAttribute(k, attrs[k]);
+    }
+    if (text !== undefined) n.textContent = text;
+    return n;
+  }
+
+  // -----------------------------------------------------------------
+  // Clip the line z = c + x*t to the axis-aligned box
+  // x in [0, W], z in [zLo, zHi]. Returns null if it misses.
+  // This is what produces the ramp-on layers at a section interface:
+  // tilted planes that only partly overlap the section get short.
+  // -----------------------------------------------------------------
+  function clipTilted(c, t, zLo, zHi) {
+    var xa = 0, xb = W;
+    if (Math.abs(t) < 1e-9) {
+      if (c < zLo || c > zHi) return null;
+      return [[0, c], [W, c]];
+    }
+    var xAtLo = (zLo - c) / t;
+    var xAtHi = (zHi - c) / t;
+    var lo = Math.min(xAtLo, xAtHi);
+    var hi = Math.max(xAtLo, xAtHi);
+    xa = Math.max(xa, lo);
+    xb = Math.min(xb, hi);
+    if (xb - xa < 0.5) return null;
+    return [[xa, c + xa * t], [xb, c + xb * t]];
+  }
+
+  // -----------------------------------------------------------------
+  // Shared furniture: build plate, part outline, section boundary.
+  // Drawn in the flat ink so the coloured layer family stands alone.
+  // -----------------------------------------------------------------
+  function drawFrame(svg, colour) {
+    var g = el("g", {});
+
+    // Build plate, with ISO-style hatching underneath.
+    var plateY = py(MACH, 0);
+    g.appendChild(el("line", {
+      x1: px(MACH, -8), y1: plateY, x2: px(MACH, W + 10), y2: plateY,
+      stroke: "var(--ink)", "stroke-width": 2
+    }));
+    for (var hx = -8; hx < W + 10; hx += 7) {
+      g.appendChild(el("line", {
+        x1: px(MACH, hx), y1: plateY,
+        x2: px(MACH, hx - 4), y2: plateY + 11,
+        stroke: "var(--graphite)", "stroke-width": 1
+      }));
+    }
+
+    // Part outline.
+    g.appendChild(el("rect", {
+      x: px(MACH, 0), y: py(MACH, H),
+      width: W * MACH.s, height: H * MACH.s,
+      fill: "none", stroke: "var(--ink)", "stroke-width": 1.6
+    }));
+
+    // Section boundary, the plane the model gets cut on.
+    g.appendChild(el("line", {
+      x1: px(MACH, -6), y1: py(MACH, ZC), x2: px(MACH, W + 6), y2: py(MACH, ZC),
+      stroke: "var(--ink)", "stroke-width": 1.2, "stroke-dasharray": "7 4"
+    }));
+    g.appendChild(el("text", {
+      x: px(MACH, W + 9), y: py(MACH, ZC) + 3.5,
+      "font-family": "var(--mono)", "font-size": 9.5, fill: "var(--ink-soft)"
+    }, "cut"));
+
+    // Bottom section layers. Always flat: first layer needs bed adhesion.
+    for (var z = HL; z <= ZC + 0.001; z += HL) {
+      g.appendChild(el("line", {
+        x1: px(MACH, 0), y1: py(MACH, z), x2: px(MACH, W), y2: py(MACH, z),
+        stroke: "var(--graphite)", "stroke-width": 1
+      }));
+    }
+    g.appendChild(el("text", {
+      x: px(MACH, 4), y: py(MACH, 8),
+      "font-family": "var(--mono)", "font-size": 9.5, fill: "var(--ink-soft)"
+    }, "section 1 \u00b7 0\u00b0 locked"));
+
+    svg.appendChild(g);
+  }
+
+  // -----------------------------------------------------------------
+  // Draw the tilted layer family for the upper section.
+  // dzVertical is the whole story: shear steps h vertically,
+  // rotation steps h/cos(theta) vertically to keep h perpendicular.
+  // -----------------------------------------------------------------
+  function drawTiltedFamily(svg, theta, dzVertical, colour) {
+    var t = Math.tan(theta);
+    var g = el("g", {});
+
+    // Start low enough that the ramp-on layers at the interface appear.
+    var cStart = ZC - W * t;
+    var lines = [];
+    for (var c = cStart; c <= H + 0.001; c += dzVertical) {
+      var seg = clipTilted(c, t, ZC, H);
+      if (seg) lines.push(seg);
+    }
+
+    lines.forEach(function (seg) {
+      g.appendChild(el("line", {
+        x1: px(MACH, seg[0][0]), y1: py(MACH, seg[0][1]),
+        x2: px(MACH, seg[1][0]), y2: py(MACH, seg[1][1]),
+        stroke: colour, "stroke-width": 1.15, "stroke-linecap": "round"
+      }));
+    });
+
+    svg.appendChild(g);
+    return lines;
+  }
+
+  // -----------------------------------------------------------------
+  // Vertical dimension between two adjacent tilted planes, drawn with
+  // proper extension lines and arrowheads. This is the single number
+  // the two panels are really arguing about.
+  // -----------------------------------------------------------------
+  function drawGapDim(svg, theta, dzVertical, colour, label) {
+    var t = Math.tan(theta);
+    var xm = W * 0.62;
+
+    // Pick a plane comfortably inside the section at x = xm.
+    var zTop = ZC + (H - ZC) * 0.62;
+    var c0 = zTop - xm * t;
+    var zA = c0 + xm * t;
+    var zB = zA - dzVertical;
+    if (zB < ZC + 1) { zB = ZC + 1; zA = zB + dzVertical; }
+
+    var x = px(MACH, xm);
+    var yA = py(MACH, zA);
+    var yB = py(MACH, zB);
+    var xOff = x + 34;
+
+    var g = el("g", {});
+
+    // Extension lines running out to the dimension line.
+    [[yA, zA], [yB, zB]].forEach(function (p) {
+      g.appendChild(el("line", {
+        x1: x, y1: p[0], x2: xOff + 5, y2: p[0],
+        stroke: colour, "stroke-width": 0.7, "stroke-dasharray": "2 2"
+      }));
+    });
+
+    // Dimension line with arrow ticks.
+    g.appendChild(el("line", {
+      x1: xOff, y1: yA, x2: xOff, y2: yB,
+      stroke: colour, "stroke-width": 1.1
+    }));
+    [yA, yB].forEach(function (y) {
+      g.appendChild(el("line", {
+        x1: xOff - 3.5, y1: y, x2: xOff + 3.5, y2: y,
+        stroke: colour, "stroke-width": 1.4
+      }));
+    });
+
+    g.appendChild(el("text", {
+      x: xOff + 8, y: (yA + yB) / 2 + 3.5,
+      "font-family": "var(--mono)", "font-size": 10.5,
+      "font-weight": 600, fill: colour
+    }, label));
+
+    svg.appendChild(g);
+  }
+
+  // -----------------------------------------------------------------
+  // Slice-space figure: the upper section after the inverse transform,
+  // which is the shape the slicer actually intersects with flat planes.
+  // -----------------------------------------------------------------
+  function drawSliced(svg, theta, mode, colour) {
+    svg.innerHTML = "";
+    var Hu = H - ZC;
+    var t  = Math.tan(theta);
+    var ct = Math.cos(theta);
+    var st = Math.sin(theta);
+
+    // Corners of the upper section, relative to the cut plane.
+    var corners;
+    if (mode === "shear") {
+      // Inverse shear: z' = z - x*tan(theta). Vertical edges stay vertical.
+      corners = [[0, 0], [W, -W * t], [W, Hu - W * t], [0, Hu]];
+    } else {
+      // Inverse rotation about Y. Every edge turns, including the walls.
+      corners = [[0, 0], [W * ct, -W * st], [W * ct + Hu * st, -W * st + Hu * ct], [Hu * st, Hu * ct]];
+    }
+
+    // Fit the shape into the smaller figure box.
+    var xs = corners.map(function (c) { return c[0]; });
+    var zs = corners.map(function (c) { return c[1]; });
+    var minX = Math.min.apply(null, xs), maxX = Math.max.apply(null, xs);
+    var minZ = Math.min.apply(null, zs), maxZ = Math.max.apply(null, zs);
+    var s = Math.min(300 / (maxX - minX + 1), 108 / (maxZ - minZ + 1));
+    var ox = 50 - minX * s;
+    var oy = 150 + minZ * s;
+
+    function fx(x) { return ox + x * s; }
+    function fy(z) { return oy - (z - minZ) * s - 0 ; }
+    // Note: oy already carries minZ, so recompute cleanly.
+    fy = function (z) { return 150 - (z - minZ) * s; };
+
+    var g = el("g", {});
+
+    // Outline of the pre-deformed section.
+    var d = corners.map(function (c, i) {
+      return (i === 0 ? "M" : "L") + fx(c[0]).toFixed(2) + " " + fy(c[1]).toFixed(2);
+    }).join(" ") + " Z";
+    g.appendChild(el("path", {
+      d: d, fill: colour, "fill-opacity": 0.07,
+      stroke: colour, "stroke-width": 1.5
+    }));
+
+    // Flat slicing planes. In slice space both modes step by h.
+    for (var z = minZ + HL; z < maxZ; z += HL) {
+      // Find where this horizontal line crosses the outline.
+      var hits = [];
+      for (var i = 0; i < 4; i++) {
+        var a = corners[i], b = corners[(i + 1) % 4];
+        if ((a[1] - z) * (b[1] - z) < 0) {
+          var u = (z - a[1]) / (b[1] - a[1]);
+          hits.push(a[0] + u * (b[0] - a[0]));
+        }
+      }
+      if (hits.length === 2) {
+        g.appendChild(el("line", {
+          x1: fx(Math.min(hits[0], hits[1])), y1: fy(z),
+          x2: fx(Math.max(hits[0], hits[1])), y2: fy(z),
+          stroke: colour, "stroke-width": 0.75, "stroke-opacity": 0.72
+        }));
+      }
+    }
+
+    // Call out the left wall, which is the whole point of this figure.
+    var wa = corners[0], wb = corners[3];
+    g.appendChild(el("line", {
+      x1: fx(wa[0]), y1: fy(wa[1]), x2: fx(wb[0]), y2: fy(wb[1]),
+      stroke: colour, "stroke-width": 3
+    }));
+
+    // A true vertical reference next to that wall, so the lean is visible.
+    g.appendChild(el("line", {
+      x1: fx(wa[0]), y1: fy(wa[1]),
+      x2: fx(wa[0]), y2: fy(wa[1]) - Hu * s,
+      stroke: "var(--ink)", "stroke-width": 0.8, "stroke-dasharray": "3 3"
+    }));
+
+    var deg = mode === "shear" ? 0 : theta * 180 / Math.PI;
+    var msg = mode === "shear"
+      ? "wall vertical \u00b7 reads as a wall"
+      : "wall leans " + deg.toFixed(0) + "\u00b0 \u00b7 reads as overhang";
+    g.appendChild(el("text", {
+      x: 14, y: 178,
+      "font-family": "var(--mono)", "font-size": 10, fill: colour
+    }, msg));
+
+    svg.appendChild(g);
+  }
+
+  // -----------------------------------------------------------------
+  // Redraw everything for the current angle.
+  // -----------------------------------------------------------------
+  var elAngle = document.getElementById("angle");
+  var elOut   = document.getElementById("angleOut");
+  var elZone  = document.getElementById("zoneNote");
+
+  function render() {
+    var deg = parseFloat(elAngle.value);
+    var th  = deg * Math.PI / 180;
+    var ct  = Math.cos(th);
+
+    elOut.textContent = deg;
+
+    // Plain-language note on where this angle sits versus the hardware.
+    var note;
+    if (deg === 0) {
+      note = "<strong>Flat.</strong> Both transforms are the identity here, which is why the two figures agree.";
+    } else if (deg <= 20) {
+      note = "<strong>Inside the expected P1S envelope.</strong> The fan shroud, not the nozzle tip, sets this ceiling, so confirm it by measurement before trusting it.";
+    } else if (deg <= 30) {
+      note = "<strong>Past the conservative limit.</strong> Reachable only with a trimmed or removed part-cooling duct. Treat as experimental.";
+    } else {
+      note = "<strong>Beyond anything a stock P1S can clear.</strong> Shown so the divergence between the two transforms is legible.";
+    }
+    elZone.innerHTML = note;
+
+    // Vertical layer step. This single value is the physical argument.
+    var dzShear = HL;                       // h vertically, by construction
+    var dzRot   = HL / Math.max(ct, 1e-6);  // h perpendicular, so more vertically
+
+    // --- Panel A: shear, machine space ---
+    var sa = document.getElementById("svgShearMachine");
+    sa.innerHTML = "";
+    drawFrame(sa, "var(--shear)");
+    drawTiltedFamily(sa, th, dzShear, "var(--shear)");
+    drawGapDim(sa, th, dzShear, "var(--shear)", dzShear.toFixed(2) + " mm");
+
+    // --- Panel B: rotation, machine space ---
+    var rb = document.getElementById("svgRotMachine");
+    rb.innerHTML = "";
+    drawFrame(rb, "var(--rotate)");
+    drawTiltedFamily(rb, th, dzRot, "var(--rotate)");
+    drawGapDim(rb, th, dzRot, "var(--rotate)", dzRot.toFixed(2) + " mm");
+
+    // --- Slice-space figures ---
+    drawSliced(document.getElementById("svgShearSliced"), th, "shear", "var(--shear)");
+    drawSliced(document.getElementById("svgRotSliced"),   th, "rotate", "var(--rotate)");
+
+    // --- Title block values ---
+    document.getElementById("sGapV").textContent = dzShear.toFixed(2) + " mm";
+    document.getElementById("rGapV").textContent = dzRot.toFixed(2) + " mm";
+
+    document.getElementById("sFlow").textContent = "1.000\u00d7";
+    document.getElementById("rFlow").textContent = (1 / Math.max(ct, 1e-6)).toFixed(3) + "\u00d7";
+
+    document.getElementById("sWall").textContent = "0\u00b0";
+    document.getElementById("rWall").textContent = deg.toFixed(0) + "\u00b0 lean";
+
+    var footShear = W;
+    var footRot   = W * ct + (H - ZC) * Math.sin(th);
+    document.getElementById("sFoot").textContent = footShear.toFixed(1) + " mm";
+    document.getElementById("rFoot").textContent = footRot.toFixed(1) + " mm";
+  }
+
+  elAngle.addEventListener("input", render);
+
+  // -----------------------------------------------------------------
+  // Effort bars. Five cells each, filled from the data-n attribute.
+  // -----------------------------------------------------------------
+  document.querySelectorAll(".bar[data-n]").forEach(function (bar) {
+    var n = parseInt(bar.getAttribute("data-n"), 10);
+    for (var i = 0; i < 5; i++) {
+      var cell = document.createElement("i");
+      if (i < n) cell.className = "on";
+      bar.appendChild(cell);
+    }
+  });
+
+  render();
+})();
+</script>
+</body>
+</html>

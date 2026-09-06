@@ -1,0 +1,745 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Test part sequence: crash slicer tilted-planar validation</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600&family=IBM+Plex+Sans+Condensed:wght@500;600;700&family=IBM+Plex+Sans:wght@400;500&display=swap" rel="stylesheet">
+<style>
+  /* ---------------------------------------------------------------
+     Same drafting-paper identity as the shear/rotation sheet, so the
+     two read as one design series. One new ink channel added:
+     teal marks work that uses curved layers, not tilted planes.
+     --------------------------------------------------------------- */
+  :root {
+    --paper:      #EFF1EE;
+    --paper-deep: #E4E7E3;
+    --grid:       #D8DDD8;
+    --ink:        #14171A;
+    --ink-soft:   #5C666B;
+    --graphite:   #9AA3A6;
+    --shear:      #E0561B;
+    --curve:      #0E7C6B;
+    --rule:       #C4CBC4;
+
+    --display: "IBM Plex Sans Condensed", system-ui, sans-serif;
+    --body:    "IBM Plex Sans", system-ui, sans-serif;
+    --mono:    "IBM Plex Mono", ui-monospace, monospace;
+  }
+
+  * { box-sizing: border-box; }
+  html, body { margin: 0; padding: 0; }
+
+  body {
+    background-color: var(--paper);
+    background-image:
+      linear-gradient(var(--grid) 1px, transparent 1px),
+      linear-gradient(90deg, var(--grid) 1px, transparent 1px);
+    background-size: 22px 22px;
+    color: var(--ink);
+    font-family: var(--body);
+    font-size: 15px;
+    line-height: 1.55;
+    -webkit-font-smoothing: antialiased;
+  }
+
+  .sheet { max-width: 1080px; margin: 0 auto; padding: 28px 18px 72px; }
+
+  .eyebrow {
+    font-family: var(--mono);
+    font-size: 11px;
+    letter-spacing: 0.14em;
+    text-transform: uppercase;
+    color: var(--ink-soft);
+    margin: 0 0 10px;
+  }
+
+  h1 {
+    font-family: var(--display);
+    font-weight: 700;
+    font-size: clamp(30px, 7vw, 50px);
+    line-height: 0.98;
+    letter-spacing: -0.015em;
+    margin: 0 0 14px;
+  }
+
+  .thesis { max-width: 64ch; margin: 0 0 34px; color: var(--ink-soft); }
+
+  /* --------------------------- test cards -------------------------- */
+  /* These are numbered because they genuinely are a sequence: each
+     one is only diagnostic if the one before it passed. */
+
+  .test {
+    border: 1.5px solid var(--ink);
+    background: var(--paper);
+    margin-bottom: 20px;
+  }
+
+  .test-head {
+    display: flex;
+    align-items: flex-start;
+    gap: 12px;
+    padding: 13px 16px;
+    border-bottom: 1.5px solid var(--ink);
+  }
+
+  .test-num {
+    font-family: var(--mono);
+    font-size: 12px;
+    font-weight: 600;
+    letter-spacing: 0.06em;
+    padding: 3px 7px;
+    color: var(--paper);
+    background: var(--shear);
+    flex-shrink: 0;
+  }
+  .test.curve .test-num { background: var(--curve); }
+
+  .test-titles { flex: 1; min-width: 0; }
+
+  .test-name {
+    font-family: var(--display);
+    font-weight: 700;
+    font-size: 22px;
+    letter-spacing: -0.01em;
+    line-height: 1.1;
+    display: block;
+  }
+  .test-sub {
+    font-family: var(--mono);
+    font-size: 11px;
+    color: var(--ink-soft);
+    letter-spacing: 0.04em;
+  }
+
+  .test-body { display: grid; grid-template-columns: 340px 1fr; }
+  @media (max-width: 760px) { .test-body { grid-template-columns: 1fr; } }
+
+  .fig {
+    border-right: 1px solid var(--rule);
+    padding: 4px 0 0;
+  }
+  @media (max-width: 760px) {
+    .fig { border-right: none; border-bottom: 1px solid var(--rule); }
+  }
+  svg { display: block; width: 100%; height: auto; }
+  .fig-cap {
+    font-family: var(--mono);
+    font-size: 10px;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+    color: var(--ink-soft);
+    padding: 0 14px 10px;
+  }
+
+  .facts { padding: 14px 16px 4px; }
+  .fact { margin-bottom: 13px; }
+  .fact-key {
+    font-family: var(--mono);
+    font-size: 9.5px;
+    letter-spacing: 0.11em;
+    text-transform: uppercase;
+    color: var(--ink-soft);
+    display: block;
+    margin-bottom: 2px;
+  }
+  .fact-val { font-size: 14.5px; line-height: 1.45; }
+  .fact-val.warn { color: var(--shear); }
+
+  .specs {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0;
+    border-top: 1px solid var(--rule);
+    margin-top: 4px;
+  }
+  .spec {
+    padding: 8px 14px 9px 0;
+    margin-right: 18px;
+  }
+  .spec .k {
+    font-family: var(--mono);
+    font-size: 9.5px;
+    letter-spacing: 0.1em;
+    text-transform: uppercase;
+    color: var(--ink-soft);
+    display: block;
+  }
+  .spec .v {
+    font-family: var(--mono);
+    font-size: 13.5px;
+    font-weight: 500;
+    font-variant-numeric: tabular-nums;
+  }
+
+  h2 {
+    font-family: var(--display);
+    font-weight: 700;
+    font-size: 13px;
+    letter-spacing: 0.16em;
+    text-transform: uppercase;
+    margin: 40px 0 14px;
+    padding-bottom: 8px;
+    border-bottom: 1.5px solid var(--ink);
+  }
+
+  .note {
+    border: 1.5px solid var(--ink);
+    border-left: 7px solid var(--curve);
+    padding: 15px 17px;
+    background: var(--paper-deep);
+  }
+  .note p { margin: 0 0 9px; }
+  .note p:last-child { margin-bottom: 0; }
+  .note .kicker { font-family: var(--display); font-weight: 700; font-size: 18px; }
+
+  code {
+    font-family: var(--mono);
+    font-size: 0.88em;
+    background: var(--paper-deep);
+    padding: 1px 4px;
+  }
+</style>
+</head>
+<body>
+<div class="sheet">
+
+  <p class="eyebrow">Crash slicer / validation sequence</p>
+  <h1>Five parts, in this order.</h1>
+  <p class="thesis">
+    Each one isolates a single failure mode and is only diagnostic if the one before it passed.
+    The first is deliberately geometrically wrong, because a wrong part that proves the motion
+    is worth more than a right part you cannot get to yet.
+  </p>
+
+  <!-- =================== 01 =================== -->
+  <div class="test">
+    <div class="test-head">
+      <span class="test-num">01</span>
+      <span class="test-titles">
+        <span class="test-name">Shear coupon</span>
+        <span class="test-sub">single-wall tube &#183; 30mm dia &#215; 40mm &#183; flat to 6mm, then 15&#176;</span>
+      </span>
+    </div>
+    <div class="test-body">
+      <div class="fig">
+        <svg id="f1" viewBox="0 0 340 230"></svg>
+        <p class="fig-cap">Fig 01 &#183; section through the coupon</p>
+      </div>
+      <div class="facts">
+        <div class="fact">
+          <span class="fact-key">Proves</span>
+          <span class="fact-val">The whole chain end to end: <code>posTilt</code> writes Z offsets,
+          <code>GCodeProcessor</code> renders them, the P1S executes continuous coordinated XYZ.
+          This is your diagonal-printing moment.</span>
+        </div>
+        <div class="fact">
+          <span class="fact-key">Why a round tube</span>
+          <span class="fact-val">One closed loop per layer means almost no travel moves, and travel
+          is the one piece with no existing template in the codebase. The circular path also makes
+          Z rise and fall smoothly around each loop, so the tilt is unmistakable on the machine.</span>
+        </div>
+        <div class="fact">
+          <span class="fact-key">Expected wrongness</span>
+          <span class="fact-val warn">The top edge comes out cut on a diagonal, because this spike
+          skips the mesh pre-transform. That is correct behaviour for this test, not a bug.</span>
+        </div>
+        <div class="fact">
+          <span class="fact-key">Fails if</span>
+          <span class="fact-val">Preview shows flat layers (offsets not reaching the writer), or the
+          printer stutters between segments (motion planner choking on segment density).</span>
+        </div>
+        <div class="specs">
+          <div class="spec"><span class="k">Perimeters</span><span class="v">1</span></div>
+          <div class="spec"><span class="k">Top / bottom</span><span class="v">0</span></div>
+          <div class="spec"><span class="k">Infill</span><span class="v">0%</span></div>
+          <div class="spec"><span class="k">Print time</span><span class="v">~12 min</span></div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- =================== 02 =================== -->
+  <div class="test">
+    <div class="test-head">
+      <span class="test-num">02</span>
+      <span class="test-titles">
+        <span class="test-name">Angle ladder</span>
+        <span class="test-sub">single wall &#183; 60mm tall &#183; tilt steps 5&#176; every 10mm</span>
+      </span>
+    </div>
+    <div class="test-body">
+      <div class="fig">
+        <svg id="f2" viewBox="0 0 340 230"></svg>
+        <p class="fig-cap">Fig 02 &#183; six bands, boundaries follow the band below</p>
+      </div>
+      <div class="facts">
+        <div class="fact">
+          <span class="fact-key">Proves</span>
+          <span class="fact-val">Answers the open hardware question by measurement instead of
+          inference: at what tilt does the P1S fan shroud actually strike printed material.
+          Print it once and the number stops being a guess.</span>
+        </div>
+        <div class="fact">
+          <span class="fact-key">Also proves</span>
+          <span class="fact-val">The section boundary rule. Each band's cut plane is parallel to the
+          layers of the band below it, so this part exercises five interfaces at five different angles
+          in one print.</span>
+        </div>
+        <div class="fact">
+          <span class="fact-key">Read the result</span>
+          <span class="fact-val">Look for the band where the surface first shows drag marks or the
+          wall starts leaning. That band minus one is your default max tilt.</span>
+        </div>
+        <div class="fact">
+          <span class="fact-key">Fails if</span>
+          <span class="fact-val">It knocks the part off the plate in a low band, which means the
+          interface ramp-on is not bonding and Test 04 just became urgent.</span>
+        </div>
+        <div class="specs">
+          <div class="spec"><span class="k">Bands</span><span class="v">5&#176; &#8594; 30&#176;</span></div>
+          <div class="spec"><span class="k">Perimeters</span><span class="v">2</span></div>
+          <div class="spec"><span class="k">Print time</span><span class="v">~25 min</span></div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- =================== 03 =================== -->
+  <div class="test">
+    <div class="test-head">
+      <span class="test-num">03</span>
+      <span class="test-titles">
+        <span class="test-name">Interface block</span>
+        <span class="test-sub">40 &#215; 40 &#215; 50mm &#183; flat to 20mm, then 20&#176;</span>
+      </span>
+    </div>
+    <div class="test-body">
+      <div class="fig">
+        <svg id="f3" viewBox="0 0 340 230"></svg>
+        <p class="fig-cap">Fig 03 &#183; ramp-on layers at the section boundary</p>
+      </div>
+      <div class="facts">
+        <div class="fact">
+          <span class="fact-key">Proves</span>
+          <span class="fact-val">The claim that the section interface solves itself. In slice space the
+          upper section's bottom face is tilted, so its first layers come out as partial slivers that
+          grow from one edge and ramp onto the flat top below.</span>
+        </div>
+        <div class="fact">
+          <span class="fact-key">Why solid, not a wall</span>
+          <span class="fact-val">This is the first part with real infill and real travel moves inside a
+          tilted layer, so it is also the first honest test of Z-hop in a tilted frame.</span>
+        </div>
+        <div class="fact">
+          <span class="fact-key">Read the result</span>
+          <span class="fact-val">Cut it or look at the seam line. You want continuous bonding across
+          the interface, not a visible gap or a ridge of over-extrusion.</span>
+        </div>
+        <div class="fact">
+          <span class="fact-key">Fails if</span>
+          <span class="fact-val warn">A void appears at the boundary, which means the ramp-on needs a
+          thin flat adapter layer after all, and the v1 scope grows.</span>
+        </div>
+        <div class="specs">
+          <div class="spec"><span class="k">Perimeters</span><span class="v">2</span></div>
+          <div class="spec"><span class="k">Infill</span><span class="v">25%</span></div>
+          <div class="spec"><span class="k">Print time</span><span class="v">~50 min</span></div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- =================== 04 =================== -->
+  <div class="test">
+    <div class="test-head">
+      <span class="test-num">04</span>
+      <span class="test-titles">
+        <span class="test-name">Cantilever bracket</span>
+        <span class="test-sub">upright post with a 40&#176; arm &#183; the support-elimination case</span>
+      </span>
+    </div>
+    <div class="test-body">
+      <div class="fig">
+        <svg id="f4" viewBox="0 0 340 230"></svg>
+        <p class="fig-cap">Fig 04 &#183; arm layers tilted to follow the arm</p>
+      </div>
+      <div class="facts">
+        <div class="fact">
+          <span class="fact-key">Proves</span>
+          <span class="fact-val">The first result that is useful rather than diagnostic. Tilt the arm's
+          layers to follow the arm and the overhang stops being an overhang, so the supports and the
+          scarring they leave both disappear.</span>
+        </div>
+        <div class="fact">
+          <span class="fact-key">Also proves</span>
+          <span class="fact-val">That pre-transforming the mesh keeps Orca's overhang detection honest.
+          In slice space the arm should read as having no overhang at all, and the support generator
+          should quietly produce nothing.</span>
+        </div>
+        <div class="fact">
+          <span class="fact-key">Worth doing twice</span>
+          <span class="fact-val">Print it flat with supports and tilted without, then compare surface
+          and stiffness. That comparison is the argument for the whole feature.</span>
+        </div>
+        <div class="fact">
+          <span class="fact-key">Fails if</span>
+          <span class="fact-val">Supports still generate, meaning the slice-space transform is not
+          reaching the support generator and the pipeline step is in the wrong place.</span>
+        </div>
+        <div class="specs">
+          <div class="spec"><span class="k">Arm angle</span><span class="v">40&#176;</span></div>
+          <div class="spec"><span class="k">Supports</span><span class="v">off</span></div>
+          <div class="spec"><span class="k">Print time</span><span class="v">~40 min</span></div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- =================== 05 =================== -->
+  <div class="test curve">
+    <div class="test-head">
+      <span class="test-num">05</span>
+      <span class="test-titles">
+        <span class="test-name">Dome</span>
+        <span class="test-sub">60mm hemisphere &#183; different feature, same pipeline step</span>
+      </span>
+    </div>
+    <div class="test-body">
+      <div class="fig">
+        <svg id="f5" viewBox="0 0 340 230"></svg>
+        <p class="fig-cap">Fig 05 &#183; stepped left, curved right</p>
+      </div>
+      <div class="facts">
+        <div class="fact">
+          <span class="fact-key">Proves</span>
+          <span class="fact-val">That the displacement-field abstraction was worth building. Tilted
+          planes give a dome flat facets. Killing the stair stepping needs curved layers, which is a
+          different displacement function through the same <code>posTilt</code> machinery.</span>
+        </div>
+        <div class="fact">
+          <span class="fact-key">Do this one first, actually</span>
+          <span class="fact-val">Orca already ships curved-layer contouring as <code>zaa_enabled</code>
+          under Quality settings. Print a dome with it tonight, before any code is written, and you
+          will know exactly what baseline the fork has to beat.</span>
+        </div>
+        <div class="fact">
+          <span class="fact-key">Fails if</span>
+          <span class="fact-val">Nothing to fail. This is a measurement, not a test of your code.</span>
+        </div>
+        <div class="specs">
+          <div class="spec"><span class="k">Feature</span><span class="v">Z contouring</span></div>
+          <div class="spec"><span class="k">Code needed</span><span class="v">none</span></div>
+          <div class="spec"><span class="k">Print time</span><span class="v">~55 min</span></div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <h2>The one to actually start with</h2>
+  <div class="note">
+    <p class="kicker">Test 01, and print Test 05 tonight while you wait.</p>
+    <p>
+      The shear coupon is the only part that gives you a visible win from a spike small enough to build
+      against an existing template. It needs no mesh cutting, no UI, no sectioning model, and one
+      hardcoded angle. Roughly 150 lines with <code>ContourZ.cpp</code> open beside it.
+    </p>
+    <p>
+      Test 05 costs you nothing but filament and answers the question underneath your dome goal, which
+      is whether curved-layer contouring already gets you most of the way there. If it does, the fork's
+      job is the diagonal motion and the strength case, and the surface-finish goal is already solved
+      by a checkbox.
+    </p>
+  </div>
+
+</div>
+
+<script>
+(function () {
+  "use strict";
+
+  var NS = "http://www.w3.org/2000/svg";
+
+  // Small builder, same pattern as the transform sheet.
+  function el(name, attrs, text) {
+    var n = document.createElementNS(NS, name);
+    for (var k in attrs) if (attrs[k] != null) n.setAttribute(k, attrs[k]);
+    if (text !== undefined) n.textContent = text;
+    return n;
+  }
+
+  // Draw a build plate with hatching under it, at figure y = baseY.
+  function plate(g, x0, x1, baseY) {
+    g.appendChild(el("line", { x1: x0, y1: baseY, x2: x1, y2: baseY,
+      stroke: "var(--ink)", "stroke-width": 2 }));
+    for (var x = x0; x < x1; x += 7) {
+      g.appendChild(el("line", { x1: x, y1: baseY, x2: x - 4, y2: baseY + 9,
+        stroke: "var(--graphite)", "stroke-width": 0.9 }));
+    }
+  }
+
+  // Label with a leader line, used to point at a specific feature.
+  function callout(g, x, y, tx, ty, text, colour) {
+    g.appendChild(el("line", { x1: x, y1: y, x2: tx, y2: ty,
+      stroke: colour, "stroke-width": 0.8 }));
+    g.appendChild(el("circle", { cx: x, cy: y, r: 2, fill: colour }));
+    g.appendChild(el("text", { x: tx + 4, y: ty + 3.5,
+      "font-family": "var(--mono)", "font-size": 9.5, fill: colour }, text));
+  }
+
+  // ---------------------------------------------------------------
+  // Fig 01: single-wall tube. Flat band, then sheared band, with the
+  // top edge coming out on a diagonal because there is no mesh
+  // pre-transform in the spike.
+  // ---------------------------------------------------------------
+  (function () {
+    var svg = document.getElementById("f1");
+    var g = el("g", {});
+    var L = 118, R = 222, base = 196, h = 7, t = Math.tan(15 * Math.PI / 180);
+    var flatTop = 32;                 // figure units of flat section
+
+    plate(g, 88, 262, base);
+
+    // Flat band layers.
+    for (var y = base - h; y >= base - flatTop; y -= h) {
+      g.appendChild(el("line", { x1: L, y1: y, x2: R, y2: y,
+        stroke: "var(--graphite)", "stroke-width": 1 }));
+    }
+
+    // Sheared band. Each line rises to the right by tan(theta).
+    var span = R - L;
+    for (var c = base - flatTop - h; c > 44; c -= h) {
+      var yL = c, yR = c - span * t;
+      g.appendChild(el("line", { x1: L, y1: yL, x2: R, y2: yR,
+        stroke: "var(--shear)", "stroke-width": 1.1, "stroke-linecap": "round" }));
+    }
+
+    // Walls, drawn last so they sit on top.
+    g.appendChild(el("line", { x1: L, y1: base, x2: L, y2: 51,
+      stroke: "var(--ink)", "stroke-width": 1.6 }));
+    g.appendChild(el("line", { x1: R, y1: base, x2: R, y2: 51 - span * t,
+      stroke: "var(--ink)", "stroke-width": 1.6 }));
+    // The diagonal top edge.
+    g.appendChild(el("line", { x1: L, y1: 51, x2: R, y2: 51 - span * t,
+      stroke: "var(--ink)", "stroke-width": 1.6, "stroke-dasharray": "4 3" }));
+
+    // Boundary between flat and tilted.
+    g.appendChild(el("line", { x1: L - 8, y1: base - flatTop, x2: R + 8, y2: base - flatTop,
+      stroke: "var(--ink)", "stroke-width": 1, "stroke-dasharray": "6 4" }));
+
+    callout(g, R - 6, 54, 236, 40, "diagonal top", "var(--shear)");
+    callout(g, L + 20, base - flatTop, 74, base - flatTop + 22, "6mm flat", "var(--ink-soft)");
+
+    svg.appendChild(g);
+  })();
+
+  // ---------------------------------------------------------------
+  // Fig 02: angle ladder. Six bands, each steeper. Every boundary is
+  // parallel to the layers of the band below it, which is the rule
+  // we settled on for section interfaces.
+  // ---------------------------------------------------------------
+  (function () {
+    var svg = document.getElementById("f2");
+    var g = el("g", {});
+    var L = 112, R = 228, base = 200, h = 6.5;
+    var span = R - L;
+
+    plate(g, 82, 268, base);
+
+    var angles = [0, 5, 10, 15, 20, 25, 30];
+    var yL = base;   // running left-edge height
+    var bandH = 24;
+
+    angles.forEach(function (deg, i) {
+      var t = Math.tan(deg * Math.PI / 180);
+      var top = yL - bandH;
+
+      // Layers inside this band, all parallel at angle deg.
+      for (var c = yL - h; c > top; c -= h) {
+        g.appendChild(el("line", { x1: L, y1: c, x2: R, y2: c - span * t,
+          stroke: "var(--shear)", "stroke-width": 1, "stroke-linecap": "round",
+          "stroke-opacity": 0.45 + i * 0.09 }));
+      }
+
+      // Boundary at the top of this band, tilted to match this band.
+      g.appendChild(el("line", { x1: L - 7, y1: top, x2: R + 7, y2: top - span * t,
+        stroke: "var(--ink)", "stroke-width": 0.9, "stroke-dasharray": "5 3" }));
+
+      g.appendChild(el("text", { x: R + 12, y: top - span * t + 12,
+        "font-family": "var(--mono)", "font-size": 9.5, fill: "var(--ink-soft)" },
+        deg + "\u00b0"));
+
+      yL = top;
+    });
+
+    // Walls stay vertical the whole way up.
+    g.appendChild(el("line", { x1: L, y1: base, x2: L, y2: yL,
+      stroke: "var(--ink)", "stroke-width": 1.6 }));
+    g.appendChild(el("line", { x1: R, y1: base, x2: R, y2: yL - span * Math.tan(30 * Math.PI / 180),
+      stroke: "var(--ink)", "stroke-width": 1.6 }));
+
+    svg.appendChild(g);
+  })();
+
+  // ---------------------------------------------------------------
+  // Fig 03: interface block. The point of this figure is the wedge of
+  // partial layers just above the cut, ramping onto the flat top.
+  // ---------------------------------------------------------------
+  (function () {
+    var svg = document.getElementById("f3");
+    var g = el("g", {});
+    var L = 100, R = 240, base = 198, h = 8;
+    var t = Math.tan(20 * Math.PI / 180);
+    var span = R - L;
+    var cutY = base - 62;
+    var topY = 46;
+
+    plate(g, 70, 270, base);
+
+    // Lower section, flat.
+    for (var y = base - h; y >= cutY; y -= h) {
+      g.appendChild(el("line", { x1: L, y1: y, x2: R, y2: y,
+        stroke: "var(--graphite)", "stroke-width": 1 }));
+    }
+
+    // Upper section, tilted. Clip each line to the block, which is
+    // what produces the growing slivers near the cut.
+    for (var c = cutY + span * t; c > topY - 4; c -= h) {
+      // Line: y = c - (x - L) * t, valid where topY <= y <= cutY.
+      var xa = L, xb = R;
+      var xAtCut = L + (c - cutY) / t;
+      var xAtTop = L + (c - topY) / t;
+      xa = Math.max(L, Math.min(xAtCut, xAtTop));
+      xb = Math.min(R, Math.max(xAtCut, xAtTop));
+      if (xb - xa < 3) continue;
+      g.appendChild(el("line", {
+        x1: xa, y1: c - (xa - L) * t, x2: xb, y2: c - (xb - L) * t,
+        stroke: "var(--shear)", "stroke-width": 1.15, "stroke-linecap": "round" }));
+    }
+
+    // Block outline and the cut plane.
+    g.appendChild(el("rect", { x: L, y: topY, width: span, height: base - topY,
+      fill: "none", stroke: "var(--ink)", "stroke-width": 1.6 }));
+    g.appendChild(el("line", { x1: L - 8, y1: cutY, x2: R + 8, y2: cutY,
+      stroke: "var(--ink)", "stroke-width": 1.1, "stroke-dasharray": "6 4" }));
+
+    callout(g, L + 16, cutY - 9, 44, cutY + 26, "ramp-on", "var(--shear)");
+    callout(g, R - 10, cutY, 250, cutY + 18, "cut", "var(--ink-soft)");
+
+    svg.appendChild(g);
+  })();
+
+  // ---------------------------------------------------------------
+  // Fig 04: cantilever bracket. Post prints flat, arm prints with its
+  // layers following the arm so the overhang stops being one.
+  // ---------------------------------------------------------------
+  (function () {
+    var svg = document.getElementById("f4");
+    var g = el("g", {});
+    var base = 200, h = 8;
+    var postL = 92, postR = 132;
+    var cutY = base - 54;
+    var armDeg = 40, at = Math.tan(armDeg * Math.PI / 180);
+
+    plate(g, 66, 274, base);
+
+    // Post, flat layers.
+    for (var y = base - h; y >= cutY; y -= h) {
+      g.appendChild(el("line", { x1: postL, y1: y, x2: postR, y2: y,
+        stroke: "var(--graphite)", "stroke-width": 1 }));
+    }
+
+    // Arm runs up and to the right from the post at armDeg.
+    // Outline: a thick band along that direction.
+    var ax = postR, ay = cutY;
+    var len = 132;
+    var dx = Math.cos(armDeg * Math.PI / 180) * len;
+    var dy = -Math.sin(armDeg * Math.PI / 180) * len;
+    var th = 26; // arm thickness, measured vertically
+    var arm = [
+      [postL, cutY], [postL, cutY - th],
+      [ax + dx, ay + dy - th], [ax + dx, ay + dy]
+    ];
+    g.appendChild(el("path", {
+      d: "M" + arm.map(function (p) { return p[0] + " " + p[1]; }).join(" L") + " Z",
+      fill: "var(--shear)", "fill-opacity": 0.06,
+      stroke: "var(--ink)", "stroke-width": 1.6 }));
+
+    // Arm layers, parallel to the arm axis.
+    for (var k = 1; k * h < th; k++) {
+      var off = k * h;
+      g.appendChild(el("line", {
+        x1: postL, y1: cutY - off,
+        x2: ax + dx, y2: ay + dy - off,
+        stroke: "var(--shear)", "stroke-width": 1.1, "stroke-linecap": "round" }));
+    }
+
+    // Post outline.
+    g.appendChild(el("rect", { x: postL, y: cutY, width: postR - postL, height: base - cutY,
+      fill: "none", stroke: "var(--ink)", "stroke-width": 1.6 }));
+
+    // Ghost of what the unsupported overhang would be.
+    g.appendChild(el("line", { x1: postR, y1: cutY, x2: ax + dx, y2: ay + dy,
+      stroke: "var(--ink-soft)", "stroke-width": 0.8, "stroke-dasharray": "3 3" }));
+
+    callout(g, ax + dx * 0.6, ay + dy * 0.6 - 13, 210, 62, armDeg + "\u00b0 arm", "var(--shear)");
+    callout(g, postR + 26, cutY - 3, 150, base - 18, "no support", "var(--ink-soft)");
+
+    svg.appendChild(g);
+  })();
+
+  // ---------------------------------------------------------------
+  // Fig 05: dome. Left half stepped by flat layers, right half traced
+  // by curved layers. Same part, two strategies.
+  // ---------------------------------------------------------------
+  (function () {
+    var svg = document.getElementById("f5");
+    var g = el("g", {});
+    var cx = 170, base = 194, Rr = 84, h = 9;
+
+    plate(g, 60, 280, base);
+
+    // Left half: horizontal layers, clipped to the dome, drawn as the
+    // staircase they actually produce.
+    for (var y = base - h; y > base - Rr; y -= h) {
+      var dy = base - y;
+      var half = Math.sqrt(Math.max(Rr * Rr - dy * dy, 0));
+      g.appendChild(el("line", { x1: cx - half, y1: y, x2: cx, y2: y,
+        stroke: "var(--graphite)", "stroke-width": 1 }));
+      // Riser, the stair step itself.
+      var dy2 = dy + h;
+      var half2 = Math.sqrt(Math.max(Rr * Rr - dy2 * dy2, 0));
+      g.appendChild(el("line", { x1: cx - half, y1: y, x2: cx - half2, y2: y,
+        stroke: "var(--graphite)", "stroke-width": 2.4 }));
+    }
+
+    // Right half: curved layers following the surface.
+    for (var k = 1; k * h < Rr; k++) {
+      var rr = Rr - k * h * 0.62;
+      var d = "M " + cx + " " + (base - rr) + " A " + rr + " " + rr + " 0 0 1 " +
+              (cx + Math.min(rr, Rr)) + " " + base;
+      g.appendChild(el("path", { d: d, fill: "none",
+        stroke: "var(--curve)", "stroke-width": 1.1, "stroke-linecap": "round" }));
+    }
+
+    // Dome outline.
+    g.appendChild(el("path", {
+      d: "M " + (cx - Rr) + " " + base + " A " + Rr + " " + Rr + " 0 0 1 " + (cx + Rr) + " " + base,
+      fill: "none", stroke: "var(--ink)", "stroke-width": 1.6 }));
+    g.appendChild(el("line", { x1: cx, y1: base - Rr - 8, x2: cx, y2: base + 4,
+      stroke: "var(--ink)", "stroke-width": 0.9, "stroke-dasharray": "4 3" }));
+
+    g.appendChild(el("text", { x: 74, y: 34, "font-family": "var(--mono)",
+      "font-size": 10, fill: "var(--ink-soft)" }, "flat layers"));
+    g.appendChild(el("text", { x: 196, y: 34, "font-family": "var(--mono)",
+      "font-size": 10, fill: "var(--curve)" }, "curved layers"));
+
+    svg.appendChild(g);
+  })();
+
+})();
+</script>
+</body>
+</html>

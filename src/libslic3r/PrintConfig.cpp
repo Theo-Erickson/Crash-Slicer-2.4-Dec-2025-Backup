@@ -4908,6 +4908,45 @@ void PrintConfigDef::init_fff_params()
     def->mode     = comExpert;
     def->set_default_value(new ConfigOptionFloat(0.05));
 
+    // Crash Slicer: tilted-planar slicing (Spike 0).
+    def = this->add("tilt_enabled", coBool);
+    def->label    = L("Tilted slicing enabled");
+    def->category = L("Quality");
+    def->tooltip  = L("Shear the toolpaths above the start height so layers print on a tilted plane.\n"
+                      "Spike 0: no mesh compensation, so the printed part comes out sheared.");
+    def->mode     = comExpert;
+    def->set_default_value(new ConfigOptionBool(false));
+
+    def = this->add("tilt_angle", coFloat);
+    def->label    = L("Tilt angle");
+    def->category = L("Quality");
+    def->tooltip  = L("Angle of the tilted slicing plane from horizontal.");
+    def->sidetext = u8"°";	// degrees, don't need translation
+    def->min      = 0;
+    def->max      = 30;
+    def->mode     = comExpert;
+    def->set_default_value(new ConfigOptionFloat(15));
+
+    def = this->add("tilt_azimuth", coFloat);
+    def->label    = L("Tilt azimuth");
+    def->category = L("Quality");
+    def->tooltip  = L("Direction of the tilt in the XY plane, measured from +X.");
+    def->sidetext = u8"°";	// degrees, don't need translation
+    def->min      = 0;
+    def->max      = 360;
+    def->mode     = comExpert;
+    def->set_default_value(new ConfigOptionFloat(0));
+
+    def = this->add("tilt_start_z", coFloat);
+    def->label    = L("Tilt start height");
+    def->category = L("Quality");
+    def->tooltip  = L("Height above which the tilt is applied. Layers below this stay flat.");
+    def->sidetext = L("mm");	// millimeters, CIS languages need translation
+    def->min      = 0;
+    def->max      = 1000;
+    def->mode     = comExpert;
+    def->set_default_value(new ConfigOptionFloat(6.0));
+
     def = this->add("layer_change_gcode", coString);
     def->label = L("Layer change G-code");
     def->tooltip = L("This G-code is inserted at every layer change after the Z lift.");

@@ -2704,6 +2704,13 @@ void TabPrint::build()
         // Orca: it's not used yet, so hide it in UI for now
         // optgroup->append_single_option_line("ironing_expansion");
 
+        // Crash Slicer: tilted-planar slicing (Spike 0)
+        optgroup = page->new_optgroup(L("Tilted slicing"));
+        optgroup->append_single_option_line("tilt_enabled");
+        optgroup->append_single_option_line("tilt_angle");
+        optgroup->append_single_option_line("tilt_azimuth");
+        optgroup->append_single_option_line("tilt_start_z");
+
         optgroup = page->new_optgroup(L("Wall generator"), L"param_wall_generator");
         optgroup->append_single_option_line("wall_generator", "quality_settings_wall_generator");
         optgroup->append_single_option_line("wall_transition_angle", "quality_settings_wall_generator#wall-transitioning-threshhold-angle");

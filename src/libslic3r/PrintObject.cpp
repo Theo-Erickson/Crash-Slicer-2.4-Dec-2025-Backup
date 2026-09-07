@@ -872,6 +872,52 @@ void PrintObject::contour_z()
     this->set_done(posContouring);
 }
 
+// Crash Slicer: tilted-planar slicing (Spike 0).
+bool PrintObject::need_tilt() const
+{
+    size_t num_regions = this->num_printing_regions();
+    for (size_t region_id = 0; region_id < num_regions; region_id++) {
+        if (this->printing_region(region_id).config().tilt_enabled)
+            return true;
+    }
+
+    return false;
+}
+
+void PrintObject::tilt_z()
+{
+    if (!this->set_started(posTilt)) {
+        return;
+    }
+
+    m_print->set_status(40, L("Tilted slicing"));
+    BOOST_LOG_TRIVIAL(debug) << "Tilt slicing in parallel - start";
+
+    std::mutex mtx;
+    size_t completed = 0;
+    tbb::parallel_for(
+        // Start at the second layer to avoid the build-plate collision case, as
+        // contouring does. The per-region tilt_start_z check inside make_tilt_z
+        // handles the real flat-to-tilted boundary.
+        tbb::blocked_range<size_t>(1, m_layers.size()),
+        [&, this](const tbb::blocked_range<size_t>& range) {
+            for (size_t layer_idx = range.begin(); layer_idx < range.end(); layer_idx++) {
+                m_print->throw_if_canceled();
+                m_layers[layer_idx]->make_tilt_z();
+
+                std::scoped_lock lock(mtx);
+                completed++;
+                std::string msg = (boost::format("Tilt sliced layer %d/%d (%d%%)") % (completed) % m_layers.size() % int(double(completed) / m_layers.size() * 100)).str();
+                m_print->set_status(40, msg);
+            }
+        }
+    );
+    m_print->throw_if_canceled();
+    BOOST_LOG_TRIVIAL(debug) << "Tilt slicing in parallel - end";
+
+    this->set_done(posTilt);
+}
+
 // BBS
 void PrintObject::clear_overhangs_for_lift()
 {

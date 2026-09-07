@@ -95,7 +95,7 @@ enum PrintStep {
 
 enum PrintObjectStep {
     posSlice, posPerimeters,posEstimateCurledExtrusions, posPrepareInfill,
-    posInfill, posIroning, posContouring, posSupportMaterial, posSimplifyPath, posSimplifySupportPath,
+    posInfill, posIroning, posContouring, posTilt, posSupportMaterial, posSimplifyPath, posSimplifySupportPath,
     // BBS
     posDetectOverhangsForLift,
     posSimplifyWall, posSimplifyInfill,
@@ -103,7 +103,7 @@ enum PrintObjectStep {
 };
 
 enum class SlicingPipelineStepPlugin {
-    posSlice, posPerimeters, posEstimateCurledExtrusions, posPrepareInfill, posInfill, posIroning, posContouring,
+    posSlice, posPerimeters, posEstimateCurledExtrusions, posPrepareInfill, posInfill, posIroning, posContouring, posTilt,
     posSupportMaterial, posDetectOverhangsForLift, posSimplifyPath, psWipeTower, psSkirtBrim,
     // Fires from the GUI G-code export/post-process seam (PostProcessor.cpp), NOT from Print::process().
     // At this step the plugin edits the exported G-code file in place; see SlicingPipelinePluginCapability for the full contract.
@@ -522,6 +522,9 @@ private:
     void ironing();
     bool need_z_contouring() const;
     void contour_z();
+    // Crash Slicer: tilted-planar slicing (Spike 0)
+    bool need_tilt() const;
+    void tilt_z();
     void generate_support_material();
     void estimate_curled_extrusions();
     void simplify_extrusion_path();

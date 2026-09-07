@@ -2479,6 +2479,20 @@ void Print::process(long long *time_cost_with_cache, bool use_cache)
             }
         }
 
+        // Crash Slicer: tilted-planar slicing (Spike 0). Runs after contouring so
+        // the same per-point Z mechanism is already in place downstream.
+        for (PrintObject *obj : m_objects) {
+            bool need_tilt = need_slicing_objects.count(obj) != 0 && obj->need_tilt();
+            if (need_tilt) {
+                const bool was_done = obj->is_step_done(posTilt);
+                obj->tilt_z();
+                hook_after(obj, was_done, posTilt, SlicingPipelineStepPlugin::posTilt);
+            } else {
+                if (obj->set_started(posTilt))
+                    obj->set_done(posTilt);
+            }
+        }
+
         // SlicingPipeline: support runs in the parallel block below; the hook must fire in a
         // sequential loop afterward. Snapshot per-object done-state just before the parallel_for.
         std::vector<char> sup_was_done(m_objects.size(), 1);
@@ -2534,6 +2548,8 @@ void Print::process(long long *time_cost_with_cache, bool use_cache)
                     obj->set_done(posIroning);
                 if (obj->set_started(posContouring))
                     obj->set_done(posContouring);
+                if (obj->set_started(posTilt))
+                    obj->set_done(posTilt);
                 if (obj->set_started(posSupportMaterial))
                     obj->set_done(posSupportMaterial);
                 if (obj->set_started(posDetectOverhangsForLift))

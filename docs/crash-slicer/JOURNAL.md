@@ -32,6 +32,32 @@ Two or three lines, not a transcript.
 
 ---
 
+## 2026-09-06 · Spike 0: tilted toolpath transform, compiles clean
+
+**Did:** Built the posTilt pipeline step (TiltZ.cpp/.hpp, four per-region config
+options, Tab.cpp optgroup, wired into Print.cpp after contouring). Shears every
+layer above tilt_start_z via a pluggable ShearField. libslic3r and libslic3r_gui
+both compile and link with zero errors. Preview and print not yet run: those need
+the full app build plus the P1S.
+
+**Surprised by:** Reusing the existing z_contoured flag made ExtrusionEntity.* and
+GCode.cpp edits unnecessary, so the change is smaller than the brief's file table.
+The coord_t question is resolved: coord_t is int64 here (libslic3r.h, the int32
+branch is #if 0), so a scaled ~44mm offset (~4.4e7) cannot overflow. Also the local
+deps bundle predated the fork's assimp and ffmpeg deps, so the build could not
+reconfigure until those two were built.
+
+**Actions taken beyond the brief:** Sheared all extrusion roles, not just the
+top-surface subset ContourZ filters to. Added posTilt to the second enum
+(SlicingPipelineStepPlugin) plus its name table and pybind registration. Built the
+assimp and ffmpeg deps to unblock compilation.
+
+**Decision needed:** Role scope. ContourZ (the named template) role-filters to top
+surfaces; I sheared every role instead, because a tilted layer plane is incoherent
+if infill stays flat while perimeters tilt. Options: (a) shear all roles (current),
+(b) match ContourZ's role list literally. Recommend (a). Next task: build the full
+app and run Test 01 (shear coupon) to check the preview and layer slider.
+
 ## 2026-08-17 · Design captured, no code yet
 
 **Did:** Established the document set. Design decisions and the codebase map are

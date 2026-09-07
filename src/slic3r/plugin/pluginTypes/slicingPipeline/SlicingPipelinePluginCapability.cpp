@@ -19,6 +19,7 @@ void SlicingPipelinePluginCapability::RegisterBindings(py::module_& module) {
         .value("posInfill", SlicingPipelineStepPlugin::posInfill)          // after make_fills: editing fill_surfaces here does NOT regenerate the fills
         .value("posIroning", SlicingPipelineStepPlugin::posIroning)
         .value("posContouring", SlicingPipelineStepPlugin::posContouring)
+        .value("posTilt", SlicingPipelineStepPlugin::posTilt)
         .value("posSupportMaterial", SlicingPipelineStepPlugin::posSupportMaterial)
         .value("posDetectOverhangsForLift", SlicingPipelineStepPlugin::posDetectOverhangsForLift)
         .value("posSimplifyPath", SlicingPipelineStepPlugin::posSimplifyPath) // covers all simplify sub-steps

@@ -104,7 +104,7 @@ void install_slicing_pipeline_hook()
                     if (!r.message.empty()) {
                         static const char* const kStepNames[] = {
                             "posSlice", "posPerimeters", "posEstimateCurledExtrusions", "posPrepareInfill", "posInfill",
-                            "posIroning", "posContouring", "posSupportMaterial", "posDetectOverhangsForLift",
+                            "posIroning", "posContouring", "posTilt", "posSupportMaterial", "posDetectOverhangsForLift",
                             "posSimplifyPath", "psWipeTower", "psSkirtBrim", "psGCodePostProcess"
                         }; // order must match SlicingPipelineStepPlugin
                         const char* step_name = static_cast<size_t>(step) < sizeof(kStepNames) / sizeof(kStepNames[0])

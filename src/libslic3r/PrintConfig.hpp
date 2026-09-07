@@ -1445,6 +1445,13 @@ PRINT_CONFIG_CLASS_DEFINE(
     ((ConfigOptionBool, zaa_dont_alternate_fill_direction))
     ((ConfigOptionFloat, zaa_min_z))
     ((ConfigOptionFloat, zaa_minimize_perimeter_height))
+
+    // Crash Slicer: tilted-planar slicing (Spike 0). Applies a shear to the
+    // toolpaths above tilt_start_z: z' = z + tan(tilt_angle) * (x*cos(tilt_azimuth) + y*sin(tilt_azimuth)).
+    ((ConfigOptionBool, tilt_enabled))
+    ((ConfigOptionFloat, tilt_angle))
+    ((ConfigOptionFloat, tilt_azimuth))
+    ((ConfigOptionFloat, tilt_start_z))
     )
 
 PRINT_CONFIG_CLASS_DEFINE(

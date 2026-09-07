@@ -464,6 +464,8 @@ set(lisbslic3r_sources
     TextConfiguration.hpp
     Thread.cpp
     Thread.hpp
+    TiltZ.cpp
+    TiltZ.hpp
     Time.cpp
     Time.hpp
     Timer.cpp

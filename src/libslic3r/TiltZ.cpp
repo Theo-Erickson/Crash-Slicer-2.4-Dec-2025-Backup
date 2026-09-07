@@ -1,0 +1,126 @@
+// Crash Slicer: tilted-planar slicing (Spike 0).
+//
+// A PrintObject pipeline step (posTilt) that shears the toolpaths of every layer
+// above tilt_start_z, so the layers print on a tilted plane instead of flat.
+// Modeled on ContourZ.cpp: it reuses the same per-point Z mechanism (a Polyline3
+// carrying an offset from the layer's nominal Z, protected by z_contoured and
+// emitted by the z_contoured branch in GCode.cpp) and the same extrusion-tree
+// walk. It is simpler than contouring: the displacement is analytic, so there is
+// no mesh, no ray-casting, no resampling, and no clamping.
+//
+// Spike 0 deliberately skips the mesh pre-transform, so the printed part comes
+// out sheared. The motion is the deliverable, not the geometry.
+
+#include "Exception.hpp"
+#include "ExtrusionEntity.hpp"
+#include "ExtrusionEntityCollection.hpp"
+#include "Layer.hpp"
+#include "Point.hpp"
+#include "Print.hpp"
+#include "TiltZ.hpp"
+#include "libslic3r.h"
+#include <cmath>
+#include <string>
+#include <typeinfo>
+
+namespace Slic3r {
+
+static void tilt_extrusion_entity(const ZDisplacementField &field, ExtrusionEntity *extr);
+
+// Shear a single path in place: add the field's vertical offset to every point's
+// Z, then flag it so simplification and arc fitting leave the per-point Z alone
+// and so GCode.cpp emits it as coordinated XYZ motion.
+static void tilt_extrusion_path(const ZDisplacementField &field, ExtrusionPath &path)
+{
+    for (Point3 &p : path.polyline.points) {
+        double off_mm = field.offset(unscale_(p.x()), unscale_(p.y()));
+        p.z() += coord_t(std::llround(scale_(off_mm)));
+    }
+    path.z_contoured = true;
+}
+
+static void tilt_extrusion_multipath(const ZDisplacementField &field, ExtrusionMultiPath &multipath)
+{
+    for (ExtrusionPath &path : multipath.paths) {
+        tilt_extrusion_path(field, path);
+    }
+}
+
+static void tilt_extrusion_loop(const ZDisplacementField &field, ExtrusionLoop &loop)
+{
+    for (ExtrusionPath &path : loop.paths) {
+        tilt_extrusion_path(field, path);
+    }
+}
+
+static void tilt_extrusion_collection(const ZDisplacementField &field, ExtrusionEntityCollection &collection)
+{
+    for (ExtrusionEntity *entity : collection.entities) {
+        tilt_extrusion_entity(field, entity);
+    }
+}
+
+// dynamic_cast dispatch over the extrusion tree, mirroring ContourZ. Sloped path
+// types are thrown on rather than silently skipped: a silent skip would leave a
+// partially transformed layer that is hard to diagnose.
+static void tilt_extrusion_entity(const ZDisplacementField &field, ExtrusionEntity *extr)
+{
+    const ExtrusionPathSloped *sloped = dynamic_cast<const ExtrusionPathSloped*>(extr);
+    if (sloped != nullptr) {
+        throw RuntimeError("TiltZ: ExtrusionPathSloped not implemented");
+    }
+
+    ExtrusionMultiPath *multipath = dynamic_cast<ExtrusionMultiPath*>(extr);
+    if (multipath != nullptr) {
+        tilt_extrusion_multipath(field, *multipath);
+        return;
+    }
+
+    ExtrusionPath *path = dynamic_cast<ExtrusionPath*>(extr);
+    if (path != nullptr) {
+        tilt_extrusion_path(field, *path);
+        return;
+    }
+
+    ExtrusionLoop *loop = dynamic_cast<ExtrusionLoop*>(extr);
+    if (loop != nullptr) {
+        tilt_extrusion_loop(field, *loop);
+        return;
+    }
+
+    const ExtrusionLoopSloped *loop_sloped = dynamic_cast<const ExtrusionLoopSloped*>(extr);
+    if (loop_sloped != nullptr) {
+        throw RuntimeError("TiltZ: ExtrusionLoopSloped not implemented");
+    }
+
+    ExtrusionEntityCollection *collection = dynamic_cast<ExtrusionEntityCollection*>(extr);
+    if (collection != nullptr) {
+        tilt_extrusion_collection(field, *collection);
+        return;
+    }
+
+    throw RuntimeError("TiltZ: ExtrusionEntity type not implemented: " + std::string(typeid(*extr).name()));
+}
+
+void Layer::make_tilt_z()
+{
+    static constexpr double deg2rad = 3.14159265358979323846 / 180.0;
+
+    for (LayerRegion *region : this->regions()) {
+        const PrintRegionConfig &config = region->region().config();
+        if (!config.tilt_enabled)
+            continue;
+        // Layers below the start height stay flat. Compared against print_z so
+        // the boundary is measured in machine Z.
+        if (this->print_z < config.tilt_start_z)
+            continue;
+
+        // Unlike contouring, which only follows top surfaces, the whole layer
+        // plane tilts, so every extrusion role is sheared, not a subset.
+        ShearField field(config.tilt_angle * deg2rad, config.tilt_azimuth * deg2rad);
+        tilt_extrusion_collection(field, region->fills);
+        tilt_extrusion_collection(field, region->perimeters);
+    }
+}
+
+} // namespace Slic3r

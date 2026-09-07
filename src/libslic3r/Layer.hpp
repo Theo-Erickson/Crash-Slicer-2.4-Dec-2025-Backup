@@ -201,6 +201,8 @@ public:
                                                                            FillLightning::Generator* lightning_generator) const;
     void 					make_ironing();
     void                    make_contour_z(const sla::IndexedMesh &mesh);
+    // Crash Slicer: tilted-planar slicing (Spike 0). Analytic shear, no mesh needed.
+    void                    make_tilt_z();
 
     void                    export_region_slices_to_svg(const char *path) const;
     void                    export_region_fill_surfaces_to_svg(const char *path) const;

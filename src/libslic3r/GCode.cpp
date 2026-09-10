@@ -8533,7 +8533,10 @@ std::string GCode::_extrude(const ExtrusionPath &path, std::string description, 
                         coordf_t z_diff = unscale_(line.b.z());
 
                         double extrusion_ratio = 1;
-                        if (path.role() != erIroning) {
+                        // Crash Slicer: a pure shear (z_tilted) needs no flow
+                        // compensation, and this contouring ratio goes wild for
+                        // the large z_diff a tilt produces. Leave it at 1 then.
+                        if (path.role() != erIroning && !path.z_tilted) {
                             extrusion_ratio = (path.height + z_diff) / path.height;
                         }
 
@@ -8743,7 +8746,10 @@ std::string GCode::_extrude(const ExtrusionPath &path, std::string description, 
                 coordf_t z_diff = unscale_(processed_point.p.z());
 
                 double extrusion_ratio = 1;
-                if (path.role() != erIroning) {
+                // Crash Slicer: a pure shear (z_tilted) needs no flow
+                // compensation, and this contouring ratio goes wild for the
+                // large z_diff a tilt produces. Leave it at 1 then.
+                if (path.role() != erIroning && !path.z_tilted) {
                     extrusion_ratio = (path.height + z_diff) / path.height;
                 }
 

@@ -893,6 +893,37 @@ void PrintObject::tilt_z()
     m_print->set_status(40, L("Tilted slicing"));
     BOOST_LOG_TRIVIAL(debug) << "Tilt slicing in parallel - start";
 
+    // Guardrail: with no mesh pre-transform, the shear pushes the low side of
+    // the tilted layers below the layer's nominal Z. If tilt_start_z is too low
+    // for the object's footprint and angle, that low side drops below the plate
+    // and G-code emission throws "very low z". Warn and suggest a minimum. This
+    // only keeps the toolpath above the plate; it does not prevent the tilted
+    // section from overlapping the flat base (that needs the mesh pre-transform).
+    {
+        static constexpr double deg2rad = 3.14159265358979323846 / 180.0;
+        const Point   xy_size = this->bounding_box().size(); // centered box, scaled
+        const double  half_x  = unscale<double>(xy_size.x()) * 0.5;
+        const double  half_y  = unscale<double>(xy_size.y()) * 0.5;
+        for (size_t region_id = 0; region_id < this->num_printing_regions(); ++region_id) {
+            const PrintRegionConfig &cfg = this->printing_region(region_id).config();
+            if (!cfg.tilt_enabled)
+                continue;
+            const double theta = cfg.tilt_angle * deg2rad;
+            const double phi   = cfg.tilt_azimuth * deg2rad;
+            // Largest downward offset over the footprint (box centered at origin).
+            const double max_drop  = std::tan(theta) * (half_x * std::abs(std::cos(phi)) + half_y * std::abs(std::sin(phi)));
+            const double min_start = 0.1 + max_drop; // keep the low side clear of the plate
+            if (cfg.tilt_start_z < min_start) {
+                std::string msg = Slic3r::format(
+                    L("Tilted slicing: tilt start height %.1f mm is too low for a %.0f degree tilt on this object. "
+                      "The downhill side of the tilted toolpath would drop below the plate. Raise tilt start height to at least %.1f mm."),
+                    (double) cfg.tilt_start_z, (double) cfg.tilt_angle, min_start);
+                this->active_step_add_warning(PrintStateBase::WarningLevel::NON_CRITICAL, msg);
+            }
+            break; // one warning per object is enough
+        }
+    }
+
     std::mutex mtx;
     size_t completed = 0;
     tbb::parallel_for(

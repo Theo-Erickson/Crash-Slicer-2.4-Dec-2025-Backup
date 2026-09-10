@@ -36,7 +36,11 @@ static void tilt_extrusion_path(const ZDisplacementField &field, ExtrusionPath &
         double off_mm = field.offset(unscale_(p.x()), unscale_(p.y()));
         p.z() += coord_t(std::llround(scale_(off_mm)));
     }
+    // z_contoured routes the path through the per-point-Z emission branch and
+    // protects it from simplify/arc-fit. z_tilted additionally tells that branch
+    // this is a shear, which needs no flow compensation (DESIGN.md 2.1).
     path.z_contoured = true;
+    path.z_tilted = true;
 }
 
 static void tilt_extrusion_multipath(const ZDisplacementField &field, ExtrusionMultiPath &multipath)

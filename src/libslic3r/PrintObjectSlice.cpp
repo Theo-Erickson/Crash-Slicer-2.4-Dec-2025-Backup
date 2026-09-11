@@ -97,6 +97,18 @@ static Transform3d tilt_inverse_shear_transform(double theta, double phi)
     return t;
 }
 
+// Forward shear in slice space: z -> z + tan(theta) * (x*cos(phi) + y*sin(phi)).
+// Inverse of tilt_inverse_shear_transform; used to return the wedge base to
+// machine space after cutting along the (pre-sheared, now horizontal) tilted
+// section boundary.
+static Transform3d tilt_forward_shear_transform(double theta, double phi)
+{
+    Transform3d t = Transform3d::Identity();
+    t(2, 0) = std::tan(theta) * std::cos(phi);
+    t(2, 1) = std::tan(theta) * std::sin(phi);
+    return t;
+}
+
 // Crash Slicer: object-level tilt for v1. Reads the first printing region that
 // enables tilt; the same values are used by the slicing inverse shear, the
 // layer-range extension, and TiltZ's forward shear, so they must agree.
@@ -143,47 +155,60 @@ static std::vector<ExPolygons> slice_volume(
         return layers;
     }
 
-    // Crash Slicer mesh pre-transform. Move the mesh into slice space (machine
-    // Z), fixing winding once, then slice the flat base (below start_z) with
-    // horizontal planes and the tilted section (above start_z, clipped so it
-    // cannot overlap the base) through the inverse shear. TiltZ later applies
-    // the forward shear to the resulting toolpaths.
+    // Crash Slicer mesh pre-transform with a tilted wedge boundary. Move the mesh
+    // into slice space (machine Z), fixing winding once. The section boundary is
+    // the tilted plane z = start_z + tan(theta)*proj (parallel to the tilt above
+    // it). Pre-shear the mesh by the INVERSE shear so that boundary becomes a
+    // horizontal plane at start_z, cut there, then:
+    //   - tilt section (upper): slice flat in the sheared frame -> tilted layers.
+    //   - base (lower): un-shear back to machine space and slice flat -> the wedge
+    //     that rises to meet the tilted boundary, so there is no interface void.
+    // TiltZ later applies the forward shear to the tilted toolpaths.
     its_transform(its, params2.trafo, true /* fix_left_handed */);
+
+    const Transform3d inv_shear = tilt_inverse_shear_transform(tilt.theta, tilt.phi);
+    const Transform3d fwd_shear = tilt_forward_shear_transform(tilt.theta, tilt.phi);
+
+    indexed_triangle_set its_sheared = its;
+    its_transform(its_sheared, inv_shear); // det = 1, no winding flip needed
     const float cut_z = float(tilt.start_z);
 
-    std::vector<float> base_zs, tilt_zs;
-    base_zs.reserve(zs.size());
-    tilt_zs.reserve(zs.size());
-    for (float z : zs) {
-        if (z < cut_z) base_zs.emplace_back(z);
-        else           tilt_zs.emplace_back(z);
-    }
+    indexed_triangle_set upper_sheared, lower_sheared;
+    cut_mesh(its_sheared, cut_z, &upper_sheared, &lower_sheared, true /* triangulate_caps */);
 
-    MeshSlicingParamsEx base_params { params };
-    base_params.trafo = Transform3d::Identity();
-    std::vector<ExPolygons> base_layers = base_zs.empty() ? std::vector<ExPolygons>() :
-        slice_mesh_ex(its, base_zs, base_params, throw_on_cancel_callback);
+    // Un-shear the base back to machine space so it slices as flat, bed-parallel
+    // layers (the wedge). Winding preserved (det = 1).
+    indexed_triangle_set lower_machine = lower_sheared;
+    its_transform(lower_machine, fwd_shear);
 
-    std::vector<ExPolygons> tilt_layers;
-    if (! tilt_zs.empty()) {
-        indexed_triangle_set upper, lower_discard;
-        cut_mesh(its, cut_z, &upper, &lower_discard, true /* triangulate_caps */);
-        if (upper.indices.empty()) {
-            tilt_layers.assign(tilt_zs.size(), ExPolygons());
-        } else {
-            MeshSlicingParamsEx tilt_params { params };
-            tilt_params.trafo = tilt_inverse_shear_transform(tilt.theta, tilt.phi);
-            tilt_layers = slice_mesh_ex(upper, tilt_zs, tilt_params, throw_on_cancel_callback);
+    MeshSlicingParamsEx flat_params { params };
+    flat_params.trafo = Transform3d::Identity();
+
+    // Both pieces are sliced at the full zs: in the wedge region both the base and
+    // the tilt section legitimately have geometry at the same nominal Z. A piece
+    // contributes empty polygons at heights where it has nothing.
+    std::vector<ExPolygons> base_layers = lower_machine.indices.empty()
+        ? std::vector<ExPolygons>(zs.size())
+        : slice_mesh_ex(lower_machine, zs, flat_params, throw_on_cancel_callback);
+    std::vector<ExPolygons> tilt_layers = upper_sheared.indices.empty()
+        ? std::vector<ExPolygons>(zs.size())
+        : slice_mesh_ex(upper_sheared, zs, flat_params, throw_on_cancel_callback);
+
+    // Merge: each nominal-Z layer is the union of the base (below the boundary) and
+    // the tilt (above it). In the wedge overlap both contribute and union to a
+    // solid cross-section; elsewhere one side is empty.
+    layers.resize(zs.size());
+    for (size_t i = 0; i < zs.size(); ++i) {
+        const ExPolygons &b = i < base_layers.size() ? base_layers[i] : ExPolygons();
+        const ExPolygons &t = i < tilt_layers.size() ? tilt_layers[i] : ExPolygons();
+        if (b.empty())      layers[i] = t;
+        else if (t.empty()) layers[i] = b;
+        else {
+            ExPolygons merged = b;
+            merged.insert(merged.end(), t.begin(), t.end());
+            layers[i] = union_ex(merged);
         }
     }
-
-    // Reassemble in the original zs order.
-    layers.reserve(zs.size());
-    size_t bi = 0, ti = 0;
-    for (float z : zs)
-        layers.emplace_back((z < cut_z)
-            ? (bi < base_layers.size() ? std::move(base_layers[bi++]) : ExPolygons())
-            : (ti < tilt_layers.size() ? std::move(tilt_layers[ti++]) : ExPolygons()));
     throw_on_cancel_callback();
     return layers;
 }

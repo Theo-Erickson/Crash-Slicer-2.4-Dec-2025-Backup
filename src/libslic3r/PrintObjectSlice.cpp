@@ -171,7 +171,23 @@ static std::vector<ExPolygons> slice_volume(
 
     indexed_triangle_set its_sheared = its;
     its_transform(its_sheared, inv_shear); // det = 1, no winding flip needed
-    const float cut_z = float(tilt.start_z);
+
+    // Position the tilted boundary so its LOWEST point sits at start_z (bed
+    // clearance). In machine space the boundary is z = cut_z + tan(theta)*proj,
+    // where proj = x*cos(phi) + y*sin(phi); its minimum is at the most negative
+    // (downhill) projection over the mesh. Cutting the sheared mesh at
+    // cut_z = start_z - tan(theta)*proj_min puts that minimum exactly at start_z,
+    // so the boundary never dips below the plate and the base wedge is start_z
+    // thick on the downhill edge, rising to meet the tilt on the uphill edge.
+    const double cos_phi = std::cos(tilt.phi);
+    const double sin_phi = std::sin(tilt.phi);
+    double proj_min = 0.0;
+    bool   have_proj = false;
+    for (const stl_vertex &v : its.vertices) {
+        const double proj = cos_phi * double(v.x()) + sin_phi * double(v.y());
+        if (! have_proj || proj < proj_min) { proj_min = proj; have_proj = true; }
+    }
+    const float cut_z = float(tilt.start_z - std::tan(tilt.theta) * proj_min);
 
     indexed_triangle_set upper_sheared, lower_sheared;
     cut_mesh(its_sheared, cut_z, &upper_sheared, &lower_sheared, true /* triangulate_caps */);

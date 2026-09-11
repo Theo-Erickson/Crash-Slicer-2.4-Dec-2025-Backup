@@ -912,11 +912,16 @@ void PrintObject::tilt_z()
             const double phi   = cfg.tilt_azimuth * deg2rad;
             // Largest downward offset over the footprint (box centered at origin).
             const double max_drop  = std::tan(theta) * (half_x * std::abs(std::cos(phi)) + half_y * std::abs(std::sin(phi)));
-            const double min_start = 0.1 + max_drop; // keep the low side clear of the plate
+            const double min_start = 0.1 + max_drop; // start height at which the whole footprint clears the plate
             if (cfg.tilt_start_z < min_start) {
+                // Not a crash: the mesh pre-transform clips the tilted section at
+                // the start height, so no toolpath prints below the plate. What
+                // suffers is geometry, the downhill side is clipped where it would
+                // fall below the plate and is left unfilled there.
                 std::string msg = Slic3r::format(
-                    L("Tilted slicing: tilt start height %.1f mm is too low for a %.0f degree tilt on this object. "
-                      "The downhill side of the tilted toolpath would drop below the plate. Raise tilt start height to at least %.1f mm."),
+                    L("Tilted slicing: at tilt start height %.1f mm with a %.0f degree tilt, the downhill side of the "
+                      "tilted section is clipped where it would fall below the plate, so it is not fully printed there. "
+                      "Raise tilt start height to at least %.1f mm for full tilt on this object."),
                     (double) cfg.tilt_start_z, (double) cfg.tilt_angle, min_start);
                 this->active_step_add_warning(PrintStateBase::WarningLevel::NON_CRITICAL, msg);
             }
@@ -1652,15 +1657,15 @@ bool PrintObject::invalidate_step(PrintObjectStep step)
 
     // propagate to dependent steps
     if (step == posPerimeters) {
-		invalidated |= this->invalidate_steps({ posPrepareInfill, posInfill, posIroning, posContouring, posSimplifyPath, posSimplifyInfill });
+		invalidated |= this->invalidate_steps({ posPrepareInfill, posInfill, posIroning, posContouring, posTilt, posSimplifyPath, posSimplifyInfill });
         invalidated |= m_print->invalidate_steps({ psSkirtBrim });
     } else if (step == posPrepareInfill) {
-        invalidated |= this->invalidate_steps({ posInfill, posIroning, posContouring, posSimplifyPath, posSimplifyInfill });
+        invalidated |= this->invalidate_steps({ posInfill, posIroning, posContouring, posTilt, posSimplifyPath, posSimplifyInfill });
     } else if (step == posInfill) {
-        invalidated |= this->invalidate_steps({ posIroning, posContouring, posSimplifyInfill });
+        invalidated |= this->invalidate_steps({ posIroning, posContouring, posTilt, posSimplifyInfill });
         invalidated |= m_print->invalidate_steps({ psSkirtBrim });
     } else if (step == posSlice) {
-		invalidated |= this->invalidate_steps({ posPerimeters, posPrepareInfill, posInfill, posIroning, posContouring, posSupportMaterial, posSimplifyPath, posSimplifyInfill });
+		invalidated |= this->invalidate_steps({ posPerimeters, posPrepareInfill, posInfill, posIroning, posContouring, posTilt, posSupportMaterial, posSimplifyPath, posSimplifyInfill });
         invalidated |= m_print->invalidate_steps({ psSkirtBrim });
         m_slicing_params.valid = false;
     } else if (step == posSupportMaterial) {

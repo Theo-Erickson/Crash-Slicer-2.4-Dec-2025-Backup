@@ -97,6 +97,26 @@ static Transform3d tilt_inverse_shear_transform(double theta, double phi)
     return t;
 }
 
+// Crash Slicer: object-level tilt for v1. Reads the first printing region that
+// enables tilt; the same values are used by the slicing inverse shear, the
+// layer-range extension, and TiltZ's forward shear, so they must agree.
+static TiltSlicingParams compute_object_tilt_params(const PrintObject &object)
+{
+    TiltSlicingParams tilt;
+    for (size_t region_id = 0; region_id < object.num_printing_regions(); ++region_id) {
+        const PrintRegionConfig &cfg = object.printing_region(region_id).config();
+        if (cfg.tilt_enabled) {
+            static constexpr double deg2rad = 3.14159265358979323846 / 180.0;
+            tilt.enabled = true;
+            tilt.theta   = cfg.tilt_angle * deg2rad;
+            tilt.phi     = cfg.tilt_azimuth * deg2rad;
+            tilt.start_z = cfg.tilt_start_z;
+            break;
+        }
+    }
+    return tilt;
+}
+
 // Slice single triangle mesh.
 static std::vector<ExPolygons> slice_volume(
     const ModelVolume             &volume,
@@ -906,7 +926,33 @@ void PrintObject::slice()
     m_print->throw_if_canceled();
     m_typed_slices = false;
     this->clear_layers();
-    m_layers = new_layers(this, generate_object_layers(m_slicing_params, layer_height_profile, m_config.precise_z_height.value));
+    std::vector<coordf_t> object_layers = generate_object_layers(m_slicing_params, layer_height_profile, m_config.precise_z_height.value);
+
+    // Crash Slicer: the forward shear spreads each layer's actual Z by
+    // tan(theta) * projection, so the downhill side of the object needs extra
+    // layers above the model top to reach full height. Without them the tilted
+    // layers run out and the top rim comes out truncated on the low side.
+    // object_layers is a flat [lo0, hi0, lo1, hi1, ...] list of layer spans.
+    const TiltSlicingParams tilt = compute_object_tilt_params(*this);
+    if (tilt.enabled && object_layers.size() >= 2) {
+        const Point    xy_size = this->bounding_box().size(); // centered box, scaled
+        const double   half_x  = unscale<double>(xy_size.x()) * 0.5;
+        const double   half_y  = unscale<double>(xy_size.y()) * 0.5;
+        const double   spread  = std::tan(tilt.theta) * (half_x * std::abs(std::cos(tilt.phi)) + half_y * std::abs(std::sin(tilt.phi)));
+        const coordf_t lh      = m_config.layer_height.value;
+        if (spread > EPSILON && lh > EPSILON) {
+            coordf_t       hi     = object_layers.back();
+            const coordf_t target = hi + spread;
+            while (hi < target - EPSILON) {
+                const coordf_t next = std::min(hi + lh, target);
+                object_layers.emplace_back(hi);   // lo
+                object_layers.emplace_back(next); // hi
+                hi = next;
+            }
+        }
+    }
+
+    m_layers = new_layers(this, object_layers);
     this->slice_volumes();
     m_print->throw_if_canceled();
     int firstLayerReplacedBy = 0;
@@ -1248,22 +1294,10 @@ void PrintObject::slice_volumes()
 
     std::vector<float>                   slice_zs      = zs_from_layers(m_layers);
 
-    // Crash Slicer: object-level tilt for the mesh pre-transform. v1 reads the
-    // first printing region that enables tilt; the same values must be used by
-    // TiltZ's forward shear (make_tilt_z) for the two to cancel to correct
-    // geometry.
-    TiltSlicingParams tilt;
-    for (size_t region_id = 0; region_id < this->num_printing_regions(); ++region_id) {
-        const PrintRegionConfig &cfg = this->printing_region(region_id).config();
-        if (cfg.tilt_enabled) {
-            static constexpr double deg2rad = 3.14159265358979323846 / 180.0;
-            tilt.enabled = true;
-            tilt.theta   = cfg.tilt_angle * deg2rad;
-            tilt.phi     = cfg.tilt_azimuth * deg2rad;
-            tilt.start_z = cfg.tilt_start_z;
-            break;
-        }
-    }
+    // Crash Slicer: object-level tilt for the mesh pre-transform. The same
+    // params must be used by TiltZ's forward shear (make_tilt_z) and the
+    // layer-range extension in slice() for the pieces to agree.
+    const TiltSlicingParams tilt = compute_object_tilt_params(*this);
 
     std::vector<VolumeSlices> objSliceByVolume;
     if (!slice_zs.empty()) {

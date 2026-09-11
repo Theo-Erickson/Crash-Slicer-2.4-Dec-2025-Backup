@@ -1,4 +1,5 @@
 #include <boost/log/trivial.hpp>
+#include <cmath>
 
 #include <tbb/parallel_for.h>
 
@@ -9,6 +10,8 @@
 #include "Layer.hpp"
 #include "MultiMaterialSegmentation.hpp"
 #include "Print.hpp"
+#include "TriangleMesh.hpp"
+#include "TriangleMeshSlicer.hpp"
 //BBS
 #include "ShortestPath.hpp"
 #include "libslic3r/Feature/Interlocking/InterlockingGenerator.hpp"
@@ -73,25 +76,95 @@ LayerPtrs new_layers(
     return out;
 }
 
+// Crash Slicer: object-level tilt parameters for the mesh pre-transform. Angles
+// are in radians; start_z is the machine Z above which layers tilt.
+struct TiltSlicingParams {
+    bool     enabled = false;
+    double   theta   = 0.;
+    double   phi     = 0.;
+    coordf_t start_z = 0.;
+};
+
+// Inverse shear in slice space: z -> z - tan(theta) * (x*cos(phi) + y*sin(phi)).
+// Slicing a mesh through this transform with horizontal planes yields, once the
+// forward shear is applied to the toolpaths in TiltZ, correct tilted-plane
+// layers of the original geometry (RotBot / ConicalSlicer pattern, DESIGN 2.2).
+static Transform3d tilt_inverse_shear_transform(double theta, double phi)
+{
+    Transform3d t = Transform3d::Identity();
+    t(2, 0) = -std::tan(theta) * std::cos(phi);
+    t(2, 1) = -std::tan(theta) * std::sin(phi);
+    return t;
+}
+
 // Slice single triangle mesh.
 static std::vector<ExPolygons> slice_volume(
     const ModelVolume             &volume,
     const std::vector<float>      &zs,
     const MeshSlicingParamsEx     &params,
-    const std::function<void()>   &throw_on_cancel_callback)
+    const std::function<void()>   &throw_on_cancel_callback,
+    const TiltSlicingParams       &tilt = {})
 {
     std::vector<ExPolygons> layers;
-    if (! zs.empty()) {
-        indexed_triangle_set its = volume.mesh().its;
-        if (its.indices.size() > 0) {
-            MeshSlicingParamsEx params2 { params };
-            params2.trafo = params2.trafo * volume.get_matrix();
-            if (params2.trafo.rotation().determinant() < 0.)
-                its_flip_triangles(its);
-            layers = slice_mesh_ex(its, zs, params2, throw_on_cancel_callback);
-            throw_on_cancel_callback();
+    if (zs.empty())
+        return layers;
+    indexed_triangle_set its = volume.mesh().its;
+    if (its.indices.empty())
+        return layers;
+
+    MeshSlicingParamsEx params2 { params };
+    params2.trafo = params2.trafo * volume.get_matrix();
+
+    if (! tilt.enabled) {
+        if (params2.trafo.rotation().determinant() < 0.)
+            its_flip_triangles(its);
+        layers = slice_mesh_ex(its, zs, params2, throw_on_cancel_callback);
+        throw_on_cancel_callback();
+        return layers;
+    }
+
+    // Crash Slicer mesh pre-transform. Move the mesh into slice space (machine
+    // Z), fixing winding once, then slice the flat base (below start_z) with
+    // horizontal planes and the tilted section (above start_z, clipped so it
+    // cannot overlap the base) through the inverse shear. TiltZ later applies
+    // the forward shear to the resulting toolpaths.
+    its_transform(its, params2.trafo, true /* fix_left_handed */);
+    const float cut_z = float(tilt.start_z);
+
+    std::vector<float> base_zs, tilt_zs;
+    base_zs.reserve(zs.size());
+    tilt_zs.reserve(zs.size());
+    for (float z : zs) {
+        if (z < cut_z) base_zs.emplace_back(z);
+        else           tilt_zs.emplace_back(z);
+    }
+
+    MeshSlicingParamsEx base_params { params };
+    base_params.trafo = Transform3d::Identity();
+    std::vector<ExPolygons> base_layers = base_zs.empty() ? std::vector<ExPolygons>() :
+        slice_mesh_ex(its, base_zs, base_params, throw_on_cancel_callback);
+
+    std::vector<ExPolygons> tilt_layers;
+    if (! tilt_zs.empty()) {
+        indexed_triangle_set upper, lower_discard;
+        cut_mesh(its, cut_z, &upper, &lower_discard, true /* triangulate_caps */);
+        if (upper.indices.empty()) {
+            tilt_layers.assign(tilt_zs.size(), ExPolygons());
+        } else {
+            MeshSlicingParamsEx tilt_params { params };
+            tilt_params.trafo = tilt_inverse_shear_transform(tilt.theta, tilt.phi);
+            tilt_layers = slice_mesh_ex(upper, tilt_zs, tilt_params, throw_on_cancel_callback);
         }
     }
+
+    // Reassemble in the original zs order.
+    layers.reserve(zs.size());
+    size_t bi = 0, ti = 0;
+    for (float z : zs)
+        layers.emplace_back((z < cut_z)
+            ? (bi < base_layers.size() ? std::move(base_layers[bi++]) : ExPolygons())
+            : (ti < tilt_layers.size() ? std::move(tilt_layers[ti++]) : ExPolygons()));
+    throw_on_cancel_callback();
     return layers;
 }
 
@@ -152,7 +225,8 @@ static std::vector<VolumeSlices> slice_volumes_inner(
     ModelVolumePtrs                                           model_volumes,
     const std::vector<PrintObjectRegions::LayerRangeRegions> &layer_ranges,
     const std::vector<float>                                 &zs,
-    const std::function<void()>                              &throw_on_cancel_callback)
+    const std::function<void()>                              &throw_on_cancel_callback,
+    const TiltSlicingParams                                  &tilt)
 {
     model_volumes_sort_by_id(model_volumes);
 
@@ -206,7 +280,7 @@ static std::vector<VolumeSlices> slice_volumes_inner(
                     }
                     out.push_back({
                         model_volume->id(),
-                        slice_volume(*model_volume, zs, params, throw_on_cancel_callback)
+                        slice_volume(*model_volume, zs, params, throw_on_cancel_callback, tilt)
                     });
                 }
             } else {
@@ -1173,11 +1247,29 @@ void PrintObject::slice_volumes()
     }
 
     std::vector<float>                   slice_zs      = zs_from_layers(m_layers);
+
+    // Crash Slicer: object-level tilt for the mesh pre-transform. v1 reads the
+    // first printing region that enables tilt; the same values must be used by
+    // TiltZ's forward shear (make_tilt_z) for the two to cancel to correct
+    // geometry.
+    TiltSlicingParams tilt;
+    for (size_t region_id = 0; region_id < this->num_printing_regions(); ++region_id) {
+        const PrintRegionConfig &cfg = this->printing_region(region_id).config();
+        if (cfg.tilt_enabled) {
+            static constexpr double deg2rad = 3.14159265358979323846 / 180.0;
+            tilt.enabled = true;
+            tilt.theta   = cfg.tilt_angle * deg2rad;
+            tilt.phi     = cfg.tilt_azimuth * deg2rad;
+            tilt.start_z = cfg.tilt_start_z;
+            break;
+        }
+    }
+
     std::vector<VolumeSlices> objSliceByVolume;
     if (!slice_zs.empty()) {
         objSliceByVolume = slice_volumes_inner(
             print->config(), this->config(), this->trafo_centered(),
-            this->model_object()->volumes, m_shared_regions->layer_ranges, slice_zs, throw_on_cancel_callback);
+            this->model_object()->volumes, m_shared_regions->layer_ranges, slice_zs, throw_on_cancel_callback, tilt);
     }
 
     //BBS: "model_part" volumes are grouded according to their connections

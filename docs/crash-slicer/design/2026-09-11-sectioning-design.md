@@ -54,6 +54,31 @@ saved project round-trips (verify 3MF persistence in this fork, per §3.4).
 
 ---
 
+## 2a. Hard constraint found in Stage 1 (2026-09-11)
+
+The first wedge attempt sliced the flat base and the tilted section separately and
+**merged them into shared layers** (union of the two slices per nominal Z). That
+does not work, because the toolpath shear (`Layer::make_tilt_z` / `posTilt`) shears
+**every path in a layer above `start_z` uniformly** — it cannot shear only part of
+a layer. So the flat base wedge, sharing those layers, was sheared too and dived
+toward the plate (the first tilted layer spanned Z 0.86..11.4 in G-code).
+
+**Constraint: flat-base and tilt-sheared toolpaths cannot coexist in one layer
+under the shear-the-whole-layer model.** The elegant pre-transform (slice flat ->
+shear whole layer) is only valid for a *uniform* tilt within a layer.
+
+**Implication for the design:** the base wedge and the tilted section must be kept
+as **separate `LayerRegion`s** through toolpath generation, so `make_tilt_z` shears
+only the tilt region and leaves the base region flat. Orca creates one LayerRegion
+per PrintRegion (config); splitting one object's area into a flat-base region and a
+tilt region per layer uses the region-assignment path (`slices_to_regions`,
+`PrintObjectRegions`). This is the load-bearing part of the slicing work, not a
+merge. The reverted Stage 1 (`aee6a0cd7a`) restored the horizontal-cut
+pre-transform (correct tilt geometry, printable, with the known uphill interface
+void) as the working baseline to build this on.
+
+---
+
 ## 3. Boundaries are tilted wedge planes
 
 The interface primitive. The boundary between section *i* and section *i+1* is a

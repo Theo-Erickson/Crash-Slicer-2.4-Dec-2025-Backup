@@ -48,11 +48,28 @@ tagged (e.g. a transient `is_tilt_region` bool, not serialized). Assign base
 slices to the original region and tilt slices to the paired region in
 `slices_to_regions`, split by the tilted boundary plane.
 
-- [ ] **Step 1: Read the region setup end to end.** `generate_print_object_regions`
-  (`PrintApply.cpp:979`) and `PrintObjectRegions` (`Print.hpp:235`). Determine
-  where `all_regions` is built and whether a second same-config region can be
-  appended without the config-dedupe collapsing it. Write findings as comments in
-  this file.
+- [x] **Step 1: Read the region setup end to end.** (Done 2026-09-16.)
+  **Finding — GREEN, the approach is feasible.** `get_create_region`
+  (`PrintApply.cpp:1031`) already supports **two regions with identical config**:
+  it keys the dedup on `(config_hash, config, gradient_volume_id)`, so a non-empty
+  `volume_tag`/`gradient_volume_id` forces a separate region even when the config
+  matches. Precedent: the per-part-gradient feature (`compute_volume_tag`,
+  `PrintApply.cpp:1072`) uses exactly this so two volumes with identical settings
+  get separate regions. So "a second same-config region" is a supported concept.
+  **Region model shape:** regions are per-`ModelVolume` (and per overlapping
+  *modifier* mesh). Each `LayerRangeRegions.volume_regions` entry is a
+  `VolumeRegion{model_volume, parent, PrintRegion*, bbox}`; `slices_to_regions`
+  (`PrintObjectSlice.cpp:363`) routes a volume's slices to its region, and the
+  "complex" path clips overlapping regions **by bbox**, not by an arbitrary plane.
+  **Implication for the split:** the base/tilt split is *geometric within one
+  volume*, which the volume model does not express directly. Two viable routes:
+  (a) add a second `VolumeRegion` for the same volume tagged as the tilt region,
+  and add a plane-aware branch to `slices_to_regions` that assigns each layer's
+  slice to base vs tilt by the tilted boundary (custom routing, most control); or
+  (b) model the tilt section as a synthetic *modifier region* (reuses the existing
+  modifier-overlap machinery that already creates a child region for a sub-area),
+  distinguished by a hidden `tilt_*`-bearing config so line 1121's
+  `config != parent` check fires. Route (a) is the cleaner fit for a plane split.
 - [ ] **Step 2: Force two regions.** Make `generate_print_object_regions` emit a
   second region for a tilt-enabled object. Build libslic3r. Verify
   `num_printing_regions() == 2` for a tilted object (log it in `slice_volumes`).

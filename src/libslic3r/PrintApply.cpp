@@ -1099,11 +1099,24 @@ static PrintObjectRegions* generate_print_object_regions(
                         // Add a model volume, assign an existing region or generate a new one.
                         PrintRegionConfig vol_cfg = region_config_from_model_volume(default_region_config, layer_range.config, volume, num_extruders, variant_index);
                         ObjectID volume_tag = compute_volume_tag(vol_cfg, volume);
+                        // Crash Slicer: a tilt-enabled model part is split into two regions of the
+                        // SAME config, one flat base and one tilt section, so make_tilt_z can shear
+                        // only the tilt section (design 2026-09-11 section 2a). The tilt region is
+                        // forced separate by tagging it with the volume id (the same gradient_volume_id
+                        // mechanism that keeps per-part-gradient volumes apart), then marked so
+                        // slices_to_regions routes above-start_z slices to it and make_tilt_z shears it.
+                        const bool tilt_split = vol_cfg.tilt_enabled;
+                        PrintRegionConfig tilt_cfg = tilt_split ? vol_cfg : PrintRegionConfig();
                         layer_range.volume_regions.push_back({
                             &volume, -1,
                             get_create_region(std::move(vol_cfg), volume_tag),
                             bbox
                         });
+                        if (tilt_split) {
+                            PrintRegion *tilt_region = get_create_region(std::move(tilt_cfg), volume.id());
+                            tilt_region->set_tilt_section(true);
+                            layer_range.volume_regions.push_back({ &volume, -1, tilt_region, bbox });
+                        }
                     } else if (volume.is_negative_volume()) {
                         // Add a negative (subtractor) volume. Such volume has neither region nor parent volume assigned.
                         layer_range.volume_regions.push_back({ &volume, -1, nullptr, bbox });

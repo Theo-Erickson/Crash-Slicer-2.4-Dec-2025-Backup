@@ -114,14 +114,33 @@ void Layer::make_tilt_z()
         const PrintRegionConfig &config = region->region().config();
         if (!config.tilt_enabled)
             continue;
-        // Layers below the start height stay flat. Compared against print_z so
-        // the boundary is measured in machine Z.
-        if (this->print_z < config.tilt_start_z)
+        // Crash Slicer: with the region split (design 2026-09-11 section 2a) the tilt
+        // and base sections are separate regions of the same config. Shear only the
+        // tilt section; the base region stays flat even above start_z. The paired base
+        // region shares tilt_enabled, so is_tilt_section is what distinguishes them.
+        if (!region->region().is_tilt_section())
             continue;
+        // No print_z >= start_z guard: the tilt region only holds tilt-section geometry
+        // (empty elsewhere), and with the tilted wedge boundary its lowest layer can sit
+        // below start_z on the downhill side. Every tilt-region layer must shear so its
+        // bottom lands on the boundary plane; a print_z gate would leave the lowest layers
+        // flat and reopen the interface void.
 
         // Unlike contouring, which only follows top surfaces, the whole layer
         // plane tilts, so every extrusion role is sheared, not a subset.
-        ShearField field(config.tilt_angle * deg2rad, config.tilt_azimuth * deg2rad);
+        //
+        // The shear reference is proj_max: the slicer lifted this section up in the nominal
+        // layer stack by tan(theta)*proj_max so it prints above the finished base wedge, and
+        // the drop here (offset <= 0, zero at proj_max) lands it back on the tilted boundary.
+        // proj_max is derived from the same (scaled, centered) object bounding box as the
+        // slicer's compute_object_tilt_params, so the two agree exactly.
+        const double phi = config.tilt_azimuth * deg2rad;
+        const BoundingBox bb = this->object()->bounding_box();
+        double proj_min = 0., proj_max = 0.;
+        tilt_projection_bounds(unscale<double>(bb.min.x()), unscale<double>(bb.min.y()),
+                               unscale<double>(bb.max.x()), unscale<double>(bb.max.y()),
+                               phi, proj_min, proj_max);
+        ShearField field(config.tilt_angle * deg2rad, phi, proj_max);
         tilt_extrusion_collection(field, region->fills);
         tilt_extrusion_collection(field, region->perimeters);
     }

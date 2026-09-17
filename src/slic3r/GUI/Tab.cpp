@@ -2705,7 +2705,7 @@ void TabPrint::build()
         // optgroup->append_single_option_line("ironing_expansion");
 
         // Crash Slicer: tilted-planar slicing (Spike 0)
-        optgroup = page->new_optgroup(L("Tilted slicing"));
+        optgroup = page->new_optgroup(L("Tilted slicing"), L"param_tilted_slicing");
         optgroup->append_single_option_line("tilt_enabled");
         optgroup->append_single_option_line("tilt_angle");
         optgroup->append_single_option_line("tilt_azimuth");

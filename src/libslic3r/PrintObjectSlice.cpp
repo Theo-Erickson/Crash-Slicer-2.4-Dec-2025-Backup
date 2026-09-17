@@ -10,6 +10,7 @@
 #include "Layer.hpp"
 #include "MultiMaterialSegmentation.hpp"
 #include "Print.hpp"
+#include "TiltZ.hpp"
 #include "TriangleMesh.hpp"
 #include "TriangleMeshSlicer.hpp"
 //BBS
@@ -79,10 +80,15 @@ LayerPtrs new_layers(
 // Crash Slicer: object-level tilt parameters for the mesh pre-transform. Angles
 // are in radians; start_z is the machine Z above which layers tilt.
 struct TiltSlicingParams {
-    bool     enabled = false;
-    double   theta   = 0.;
-    double   phi     = 0.;
-    coordf_t start_z = 0.;
+    bool     enabled  = false;
+    double   theta    = 0.;
+    double   phi      = 0.;
+    coordf_t start_z  = 0.;
+    // Crash Slicer: min/max of the shear projection over the object footprint (mm). The
+    // boundary cut is pinned so its lowest point (at proj_min) sits at start_z; the tilt
+    // stack is shifted up by tan(theta)*proj_max and make_tilt_z drops it back by the same.
+    double   proj_min = 0.;
+    double   proj_max = 0.;
 };
 
 // Inverse shear in slice space: z -> z - tan(theta) * (x*cos(phi) + y*sin(phi)).
@@ -94,6 +100,18 @@ static Transform3d tilt_inverse_shear_transform(double theta, double phi)
     Transform3d t = Transform3d::Identity();
     t(2, 0) = -std::tan(theta) * std::cos(phi);
     t(2, 1) = -std::tan(theta) * std::sin(phi);
+    return t;
+}
+
+// Forward shear in slice space: z -> z + tan(theta) * (x*cos(phi) + y*sin(phi)). The
+// inverse of tilt_inverse_shear_transform, and the same shear TiltZ applies to the
+// toolpaths. Stage 1 uses it to map the below-boundary base piece from the inverse-shear
+// frame back to machine space, so the base slices with flat horizontal layers.
+static Transform3d tilt_forward_shear_transform(double theta, double phi)
+{
+    Transform3d t = Transform3d::Identity();
+    t(2, 0) = std::tan(theta) * std::cos(phi);
+    t(2, 1) = std::tan(theta) * std::sin(phi);
     return t;
 }
 
@@ -111,6 +129,13 @@ static TiltSlicingParams compute_object_tilt_params(const PrintObject &object)
             tilt.theta   = cfg.tilt_angle * deg2rad;
             tilt.phi     = cfg.tilt_azimuth * deg2rad;
             tilt.start_z = cfg.tilt_start_z;
+            // Projection bounds over the object footprint, in mm. make_tilt_z derives
+            // proj_max the same way from the same (scaled, centered) bounding box, so the
+            // shear drop it applies matches the tilt-stack shift computed here.
+            const BoundingBox bb = object.bounding_box();
+            tilt_projection_bounds(unscale<double>(bb.min.x()), unscale<double>(bb.min.y()),
+                                   unscale<double>(bb.max.x()), unscale<double>(bb.max.y()),
+                                   tilt.phi, tilt.proj_min, tilt.proj_max);
             break;
         }
     }
@@ -118,12 +143,19 @@ static TiltSlicingParams compute_object_tilt_params(const PrintObject &object)
 }
 
 // Slice single triangle mesh.
+//
+// Crash Slicer: when tilt is enabled and tilt_slices_out is given, this returns the flat
+// BASE stack and writes the sheared-frame TILT stack to *tilt_slices_out, both indexed
+// over zs. The two stacks overlap near the boundary (the wedge transition) and are routed
+// to two separate LayerRegions downstream. If tilt_slices_out is null, the base and tilt
+// pieces are assembled into one stack (used only where the split is not wired up).
 static std::vector<ExPolygons> slice_volume(
     const ModelVolume             &volume,
     const std::vector<float>      &zs,
     const MeshSlicingParamsEx     &params,
     const std::function<void()>   &throw_on_cancel_callback,
-    const TiltSlicingParams       &tilt = {})
+    const TiltSlicingParams       &tilt = {},
+    std::vector<ExPolygons>       *tilt_slices_out = nullptr)
 {
     std::vector<ExPolygons> layers;
     if (zs.empty())
@@ -143,48 +175,79 @@ static std::vector<ExPolygons> slice_volume(
         return layers;
     }
 
-    // Crash Slicer mesh pre-transform. Move the mesh into slice space (machine
-    // Z), fixing winding once, then slice the flat base (below start_z) with
-    // horizontal planes and the tilted section (above start_z, clipped so it
-    // cannot overlap the base) through the inverse shear. TiltZ later applies
-    // the forward shear to the resulting toolpaths.
+    // Crash Slicer mesh pre-transform, Stage 1 tilted wedge boundary. Move the mesh into
+    // slice space (machine Z), fixing winding once. The boundary between base and tilt is a
+    // plane tilted to match the tilt angle: it is horizontal in the inverse-shear frame, so
+    // transform the mesh by the inverse shear and cut at a horizontal Z. The cut height is
+    // offset by tan(theta)*proj_min so the boundary's lowest point sits exactly at start_z
+    // (bed clearance). The base piece (below the plane) is sheared back to machine space and
+    // sliced flat, filling up to the plane as a wedge.
+    //
+    // To avoid printing the tilt section over an unfinished base (the uphill wedge fills to
+    // its full height only at high nominal layers, so a tilt layer emitted at the same nominal
+    // Z as the boundary would float over air on the uphill side and sag), the tilt piece is
+    // shifted UP in the nominal layer stack by tan(theta)*proj_max, so it is sliced entirely
+    // above the finished base. make_tilt_z then drops it back by the same amount (its shear
+    // reference is proj_max), landing its bottom exactly on the tilted boundary. Net: the
+    // whole base wedge prints first, then the tilt section stacks on top of it.
     its_transform(its, params2.trafo, true /* fix_left_handed */);
-    const float cut_z = float(tilt.start_z);
 
-    std::vector<float> base_zs, tilt_zs;
-    base_zs.reserve(zs.size());
-    tilt_zs.reserve(zs.size());
-    for (float z : zs) {
-        if (z < cut_z) base_zs.emplace_back(z);
-        else           tilt_zs.emplace_back(z);
+    const double theta = tilt.theta, phi = tilt.phi;
+    const double tth   = std::tan(theta);
+    const double proj_min = tilt.proj_min;
+    const double proj_max = tilt.proj_max;
+
+    // Machine boundary = start_z + tan(theta)*(proj - proj_min); horizontal cut in the
+    // inverse-shear frame lands there because machine_z = shear_z + tan(theta)*proj.
+    const float  cut_shear_z = float(tilt.start_z - tth * proj_min);
+    // Nominal shift that lifts the tilt stack above the base wedge (see comment above).
+    const double tilt_shift  = tth * proj_max;
+
+    const Transform3d inv_shear = tilt_inverse_shear_transform(theta, phi);
+    const Transform3d fwd_shear = tilt_forward_shear_transform(theta, phi);
+
+    indexed_triangle_set its_shear = its;
+    its_transform(its_shear, inv_shear);
+    indexed_triangle_set tilt_upper, base_lower;
+    cut_mesh(its_shear, cut_shear_z, &tilt_upper, &base_lower, true /* triangulate_caps */);
+
+    // Base: shear the lower piece back to machine space, slice flat over all zs.
+    std::vector<ExPolygons> base_layers;
+    if (! base_lower.indices.empty()) {
+        its_transform(base_lower, fwd_shear);
+        MeshSlicingParamsEx base_params { params };
+        base_params.trafo = Transform3d::Identity();
+        base_layers = slice_mesh_ex(base_lower, zs, base_params, throw_on_cancel_callback);
     }
+    base_layers.resize(zs.size());
 
-    MeshSlicingParamsEx base_params { params };
-    base_params.trafo = Transform3d::Identity();
-    std::vector<ExPolygons> base_layers = base_zs.empty() ? std::vector<ExPolygons>() :
-        slice_mesh_ex(its, base_zs, base_params, throw_on_cancel_callback);
-
+    // Tilt: slice the upper piece flat in the shear frame (already inverse-sheared), but at
+    // heights shifted down by tilt_shift so the geometry lands at nominal layers zs[k] that
+    // sit above the base. make_tilt_z's proj_max drop undoes the shift at emission.
     std::vector<ExPolygons> tilt_layers;
-    if (! tilt_zs.empty()) {
-        indexed_triangle_set upper, lower_discard;
-        cut_mesh(its, cut_z, &upper, &lower_discard, true /* triangulate_caps */);
-        if (upper.indices.empty()) {
-            tilt_layers.assign(tilt_zs.size(), ExPolygons());
-        } else {
-            MeshSlicingParamsEx tilt_params { params };
-            tilt_params.trafo = tilt_inverse_shear_transform(tilt.theta, tilt.phi);
-            tilt_layers = slice_mesh_ex(upper, tilt_zs, tilt_params, throw_on_cancel_callback);
-        }
+    if (! tilt_upper.indices.empty()) {
+        std::vector<float> tilt_zs;
+        tilt_zs.reserve(zs.size());
+        for (float z : zs)
+            tilt_zs.emplace_back(float(double(z) - tilt_shift));
+        MeshSlicingParamsEx tilt_params { params };
+        tilt_params.trafo = Transform3d::Identity();
+        tilt_layers = slice_mesh_ex(tilt_upper, tilt_zs, tilt_params, throw_on_cancel_callback);
+    }
+    tilt_layers.resize(zs.size());
+
+    throw_on_cancel_callback();
+
+    if (tilt_slices_out != nullptr) {
+        *tilt_slices_out = std::move(tilt_layers);
+        return base_layers;
     }
 
-    // Reassemble in the original zs order.
-    layers.reserve(zs.size());
-    size_t bi = 0, ti = 0;
-    for (float z : zs)
-        layers.emplace_back((z < cut_z)
-            ? (bi < base_layers.size() ? std::move(base_layers[bi++]) : ExPolygons())
-            : (ti < tilt_layers.size() ? std::move(tilt_layers[ti++]) : ExPolygons()));
-    throw_on_cancel_callback();
+    // No separate tilt output requested: assemble the two pieces into one stack (base where
+    // there is no tilt geometry, else tilt). Only used where the region split is not wired.
+    layers.resize(zs.size());
+    for (size_t i = 0; i < zs.size(); ++ i)
+        layers[i] = tilt_layers[i].empty() ? std::move(base_layers[i]) : std::move(tilt_layers[i]);
     return layers;
 }
 
@@ -246,7 +309,11 @@ static std::vector<VolumeSlices> slice_volumes_inner(
     const std::vector<PrintObjectRegions::LayerRangeRegions> &layer_ranges,
     const std::vector<float>                                 &zs,
     const std::function<void()>                              &throw_on_cancel_callback,
-    const TiltSlicingParams                                  &tilt)
+    const TiltSlicingParams                                  &tilt,
+    // Crash Slicer: when non-null and tilt is enabled, the tilt-section slices for each
+    // tilt model part are appended here (keyed by volume id), parallel to the base slices
+    // returned in `out`. slices_to_regions routes the two to the base and tilt regions.
+    std::vector<VolumeSlices>                                *out_tilt = nullptr)
 {
     model_volumes_sort_by_id(model_volumes);
 
@@ -298,10 +365,22 @@ static std::vector<VolumeSlices> slice_volumes_inner(
                         for (; params.slicing_mode_normal_below_layer < zs.size() && zs[params.slicing_mode_normal_below_layer] < region_config.bottom_shell_thickness - EPSILON;
                             ++ params.slicing_mode_normal_below_layer);
                     }
-                    out.push_back({
-                        model_volume->id(),
-                        slice_volume(*model_volume, zs, params, throw_on_cancel_callback, tilt)
-                    });
+                    if (tilt.enabled && out_tilt != nullptr && model_volume->is_model_part()) {
+                        // Crash Slicer: produce the base (flat, wedge-filled) and tilt
+                        // (sheared-frame) stacks separately so they route to two regions.
+                        std::vector<ExPolygons> tilt_stack;
+                        std::vector<ExPolygons> base_stack = slice_volume(
+                            *model_volume, zs, params, throw_on_cancel_callback, tilt, &tilt_stack);
+                        out.push_back({ model_volume->id(), std::move(base_stack) });
+                        if (std::any_of(tilt_stack.begin(), tilt_stack.end(),
+                                        [](const ExPolygons &e){ return ! e.empty(); }))
+                            out_tilt->push_back({ model_volume->id(), std::move(tilt_stack) });
+                    } else {
+                        out.push_back({
+                            model_volume->id(),
+                            slice_volume(*model_volume, zs, params, throw_on_cancel_callback, tilt)
+                        });
+                    }
                 }
             } else {
                 assert(! print_config.spiral_mode);
@@ -367,12 +446,22 @@ static std::vector<std::vector<ExPolygons>> slices_to_regions(
     const PrintObjectRegions                                 &print_object_regions,
     const std::vector<float>                                 &zs,
     std::vector<VolumeSlices>                               &&volume_slices,
+    // Crash Slicer: parallel tilt-section slices for tilt-split volumes (see slice_volumes_inner).
+    std::vector<VolumeSlices>                               &&tilt_volume_slices,
     // If clipping is disabled, then ExPolygons produced by different volumes will never be merged, thus they will be allowed to overlap.
     // It is up to the model designer to handle these overlaps.
     const bool                                                clip_multipart_objects,
     const std::function<void()>                              &throw_on_cancel_callback)
 {
     model_volumes_sort_by_id(model_volumes);
+
+    // Crash Slicer: locate a volume's tilt-section stack (absent for non-tilt volumes).
+    auto find_tilt_slices = [&tilt_volume_slices](const ObjectID id) -> std::vector<ExPolygons>* {
+        for (VolumeSlices &vs : tilt_volume_slices)
+            if (vs.volume_id == id)
+                return &vs.slices;
+        return nullptr;
+    };
 
     std::vector<std::vector<ExPolygons>> slices_by_region(print_object_regions.all_regions.size(), std::vector<ExPolygons>(zs.size(), ExPolygons()));
 
@@ -382,7 +471,31 @@ static std::vector<std::vector<ExPolygons>> slices_to_regions(
         size_t z_idx = 0;
         for (const PrintObjectRegions::LayerRangeRegions &layer_range : print_object_regions.layer_ranges) {
             for (; z_idx < zs.size() && zs[z_idx] < layer_range.layer_height_range.first; ++ z_idx) ;
-            if (layer_range.volume_regions.empty()) {
+            // Crash Slicer: a tilt-split volume produces exactly two same-volume regions,
+            // a flat base and a tilt section (see generate_print_object_regions). slice_volume
+            // pre-slices the volume into two parallel stacks: the flat wedge base (in
+            // `volume_slices`) and the sheared tilt section (in `tilt_volume_slices`). They
+            // overlap in nominal Z across the wedge transition, so route each stack to its
+            // region rather than splitting one stack by a Z threshold. make_tilt_z shears only
+            // the tilt region; forward-shearing lands its bottom on the tilted wedge boundary.
+            const PrintObjectRegions::VolumeRegion *tilt_vr = nullptr;
+            for (const PrintObjectRegions::VolumeRegion &vr : layer_range.volume_regions)
+                if (vr.region && vr.region->is_tilt_section()) { tilt_vr = &vr; break; }
+            if (tilt_vr != nullptr && layer_range.volume_regions.size() == 2) {
+                const PrintObjectRegions::VolumeRegion &base_vr =
+                    (&layer_range.volume_regions[0] == tilt_vr) ? layer_range.volume_regions[1] : layer_range.volume_regions[0];
+                const ModelVolume *model_volume = base_vr.model_volume;
+                assert(model_volume != nullptr && model_volume->is_model_part());
+                VolumeSlices            &base_src = volume_slices_find_by_id(volume_slices, model_volume->id());
+                std::vector<ExPolygons> *tilt_src = find_tilt_slices(model_volume->id());
+                auto                    &base_dst = slices_by_region[base_vr.region->print_object_region_id()];
+                auto                    &tilt_dst = slices_by_region[tilt_vr->region->print_object_region_id()];
+                for (; z_idx < zs.size() && zs[z_idx] < layer_range.layer_height_range.second; ++ z_idx) {
+                    base_dst[z_idx] = std::move(base_src.slices[z_idx]);
+                    if (tilt_src != nullptr && z_idx < tilt_src->size())
+                        tilt_dst[z_idx] = std::move((*tilt_src)[z_idx]);
+                }
+            } else if (layer_range.volume_regions.empty()) {
             } else if (layer_range.volume_regions.size() == 1) {
                 const ModelVolume *model_volume = layer_range.volume_regions.front().model_volume;
                 assert(model_volume != nullptr);
@@ -928,17 +1041,14 @@ void PrintObject::slice()
     this->clear_layers();
     std::vector<coordf_t> object_layers = generate_object_layers(m_slicing_params, layer_height_profile, m_config.precise_z_height.value);
 
-    // Crash Slicer: the forward shear spreads each layer's actual Z by
-    // tan(theta) * projection, so the downhill side of the object needs extra
-    // layers above the model top to reach full height. Without them the tilted
-    // layers run out and the top rim comes out truncated on the low side.
+    // Crash Slicer: the tilt section is shifted up in the nominal layer stack by
+    // tan(theta)*proj_max (so it prints above the finished base wedge), and its top nominal
+    // Z then reaches model_top + tan(theta)*(proj_max - proj_min). Add that many extra layers
+    // above the model top, or the tilted section runs out and the top comes out truncated.
     // object_layers is a flat [lo0, hi0, lo1, hi1, ...] list of layer spans.
     const TiltSlicingParams tilt = compute_object_tilt_params(*this);
     if (tilt.enabled && object_layers.size() >= 2) {
-        const Point    xy_size = this->bounding_box().size(); // centered box, scaled
-        const double   half_x  = unscale<double>(xy_size.x()) * 0.5;
-        const double   half_y  = unscale<double>(xy_size.y()) * 0.5;
-        const double   spread  = std::tan(tilt.theta) * (half_x * std::abs(std::cos(tilt.phi)) + half_y * std::abs(std::sin(tilt.phi)));
+        const double   spread  = std::tan(tilt.theta) * (tilt.proj_max - tilt.proj_min);
         const coordf_t lh      = m_config.layer_height.value;
         if (spread > EPSILON && lh > EPSILON) {
             coordf_t       hi     = object_layers.back();
@@ -1300,10 +1410,14 @@ void PrintObject::slice_volumes()
     const TiltSlicingParams tilt = compute_object_tilt_params(*this);
 
     std::vector<VolumeSlices> objSliceByVolume;
+    // Crash Slicer: tilt-section stacks (Stage 1), parallel to objSliceByVolume, routed to
+    // the tilt regions by slices_to_regions. Empty when tilt is disabled.
+    std::vector<VolumeSlices> objTiltByVolume;
     if (!slice_zs.empty()) {
         objSliceByVolume = slice_volumes_inner(
             print->config(), this->config(), this->trafo_centered(),
-            this->model_object()->volumes, m_shared_regions->layer_ranges, slice_zs, throw_on_cancel_callback, tilt);
+            this->model_object()->volumes, m_shared_regions->layer_ranges, slice_zs, throw_on_cancel_callback, tilt,
+            &objTiltByVolume);
     }
 
     //BBS: "model_part" volumes are grouded according to their connections
@@ -1315,7 +1429,25 @@ void PrintObject::slice_volumes()
 
     std::vector<std::vector<ExPolygons>> region_slices =
         slices_to_regions(print->config(), *this, this->model_object()->volumes, *m_shared_regions, slice_zs,
-                          std::move(objSliceByVolume), PrintObject::clip_multipart_objects, throw_on_cancel_callback);
+                          std::move(objSliceByVolume), std::move(objTiltByVolume),
+                          PrintObject::clip_multipart_objects, throw_on_cancel_callback);
+
+    // Crash Slicer: tilt split verification. For a tilt-enabled object, report the region
+    // split so we can confirm two same-config regions formed and each got the expected
+    // non-empty layer count (base = bed to the tilted wedge boundary, tilt = sheared section
+    // above it; the two overlap in nominal Z across the wedge).
+    if (tilt.enabled) {
+        for (size_t region_id = 0; region_id < region_slices.size(); ++ region_id) {
+            size_t nonempty = 0;
+            for (const ExPolygons &l : region_slices[region_id])
+                if (! l.empty()) ++ nonempty;
+            const bool is_tilt = region_id < m_shared_regions->all_regions.size()
+                && m_shared_regions->all_regions[region_id]->is_tilt_section();
+            BOOST_LOG_TRIVIAL(info) << "Crash Slicer tilt split: object regions=" << region_slices.size()
+                << " region_id=" << region_id << (is_tilt ? " [TILT]" : " [BASE]")
+                << " nonempty_layers=" << nonempty << " start_z=" << tilt.start_z;
+        }
+    }
 
     for (size_t region_id = 0; region_id < region_slices.size(); ++ region_id) {
         std::vector<ExPolygons> &by_layer = region_slices[region_id];

@@ -133,6 +133,12 @@ public:
     // Default-constructed (invalid) means this region is not tied to a specific volume — preserves
     // existing behavior for all paths not using per_part_gradient.
     ObjectID                    gradient_volume_id() const throw() { return m_gradient_volume_id; }
+    // Crash Slicer: transient marker set by the tilt wedge region split. When true,
+    // this region holds the tilted section of a tilt-enabled object and make_tilt_z
+    // shears it; the paired base region (false) stays flat. Not part of the config
+    // hash or operator==, so it never affects region dedup/caching.
+    bool                        is_tilt_section() const throw() { return m_is_tilt_section; }
+    void                        set_tilt_section(bool v) throw() { m_is_tilt_section = v; }
 	// 1-based extruder identifier for this region and role.
 	unsigned int 				extruder(FlowRole role) const;
     Flow                        flow(const PrintObject &object, FlowRole role, double layer_height, bool first_layer = false) const;
@@ -166,6 +172,8 @@ private:
     // letting same-color volumes within a combined ModelObject be tracked separately for gradient
     // emission. Default invalid -> region keying behaves exactly as before.
     ObjectID           m_gradient_volume_id;
+    // Crash Slicer: see is_tilt_section(). Transient, not hashed, not serialized.
+    bool               m_is_tilt_section { false };
 };
 
 inline bool operator==(const PrintRegion &lhs, const PrintRegion &rhs) { return lhs.config_hash() == rhs.config_hash() && lhs.config() == rhs.config(); }

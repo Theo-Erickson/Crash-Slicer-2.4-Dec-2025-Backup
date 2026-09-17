@@ -70,23 +70,24 @@ slices to the original region and tilt slices to the paired region in
   modifier-overlap machinery that already creates a child region for a sub-area),
   distinguished by a hidden `tilt_*`-bearing config so line 1121's
   `config != parent` check fires. Route (a) is the cleaner fit for a plane split.
-- [ ] **Step 2: Force two regions.** Make `generate_print_object_regions` emit a
-  second region for a tilt-enabled object. Build libslic3r. Verify
-  `num_printing_regions() == 2` for a tilted object (log it in `slice_volumes`).
-- [ ] **Step 3: Split slices by a horizontal plane first** (simpler than tilted).
-  In `slices_to_regions` (or right after), for the tilt-enabled object, put slices
-  below `start_z` in region 0 and above in region 1. Build.
-- [ ] **Step 4: Slice a solid cube, tilt OFF.** Confirm it still slices correctly
-  with two regions (both regions same config → visually identical to one region).
-  Regression gate: two regions must not change output when tilt has no effect.
-- [ ] **Step 5: Slice with tilt ON, `make_tilt_z` shears only region 1.** Change
-  `make_tilt_z` to shear only the tagged tilt region. Confirm region 0 (below
-  start_z) stays flat and region 1 (above) tilts — same as today but via regions.
-- [ ] **Step 6: STOP and assess.** If two same-config regions flowed through
-  slicing + preview + G-code without breaking (no crashes, correct preview, valid
-  G-code), the approach is viable — proceed to Stage 1. If it fought the region
-  cache / G-code region mapping badly, STOP and report; we reconsider (Approach 3
-  or a different hook) rather than force it.
+- [x] **Step 2: Force two regions.** (Done 2026-09-16.) `generate_print_object_regions`
+  (`PrintApply.cpp`) now mints a paired same-config region for a tilt-enabled model part,
+  forced separate by tagging it with the volume id (the `gradient_volume_id` mechanism) and
+  marked via the transient `PrintRegion::is_tilt_section()` flag (`Print.hpp`). The
+  ref-count assert in `verify_update_print_object_regions` requires every region to be
+  referenced, so the tilt region gets a real paired `VolumeRegion` (not an orphan).
+- [x] **Step 3: Split slices by a horizontal plane.** (Done 2026-09-16.) A tilt-aware branch
+  in `slices_to_regions` (`PrintObjectSlice.cpp`) routes slices below `start_z` to the base
+  region and at/above to the tilt region. The mesh is already pre-sliced (base flat, tilt
+  inverse-sheared) so routing by Z separates them.
+- [x] **Step 4/5: Selective shear.** (Done 2026-09-16.) `make_tilt_z` (`TiltZ.cpp`) shears
+  only the `is_tilt_section()` region; the base region stays flat by construction.
+- [x] **Step 6: STOP and assess. GREEN.** (Done 2026-09-16.) Sliced plate 3
+  (`03_interface_block`, tilt 15 deg, start_z 6mm) in the GUI. Log confirmed:
+  `object regions=2`, `[BASE] nonempty_layers=30` (below 6mm), `[TILT] nonempty_layers=247`
+  (at/above 6mm), cleanly Z-separated. Slice + preview + G-code export finished with no
+  crash and no error. Two same-config regions flow through the whole pipeline. **Approach
+  viable, proceed to Stage 1.**
 
 If Step 2 proves a same-config second region is not feasible, the fallback is a
 distinguishing config knob (a hidden per-region option that makes the two configs

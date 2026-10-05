@@ -925,6 +925,19 @@ void PrintObject::tilt_z()
                     (double) cfg.tilt_start_z, (double) cfg.tilt_angle, min_start);
                 this->active_step_add_warning(PrintStateBase::WarningLevel::NON_CRITICAL, msg);
             }
+            // Collision guardrail: 10 degrees is the tested safe maximum on a stock P1S. Steeper
+            // tilts are allowed (a modified shroud, a pointier nozzle, or a different printer may
+            // clear them), but warn so the risk is visible. The angle's default is 10, so the
+            // standard reset returns it to the safe maximum.
+            static constexpr double tilt_safe_max_deg = 10.0;
+            if (cfg.tilt_angle > tilt_safe_max_deg + 1e-6) {
+                std::string msg = Slic3r::format(
+                    L("Tilted slicing: tilt angle %.0f degrees exceeds the tested safe maximum of %.0f "
+                      "degrees on a stock P1S, so the toolhead may collide with the print. Reduce the angle, "
+                      "or reset it to return to the safe maximum, unless your toolhead has extra clearance."),
+                    (double) cfg.tilt_angle, tilt_safe_max_deg);
+                this->active_step_add_warning(PrintStateBase::WarningLevel::NON_CRITICAL, msg);
+            }
             break; // one warning per object is enough
         }
     }

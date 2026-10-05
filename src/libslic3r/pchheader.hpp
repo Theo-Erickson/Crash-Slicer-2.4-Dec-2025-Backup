@@ -114,7 +114,9 @@
 #include "clipper.hpp"
 #include "BoundingBox.hpp"
 #include "ClipperUtils.hpp"
-#include "Config.hpp"
+// Config.hpp is intentionally NOT precompiled here. It is edited often and any
+// change to it invalidates this PCH and forces a full libslic3r rebuild.
+// Translation units that use it include it directly. See build-tweaks/README.md.
 #include "enum_bitmask.hpp"
 #include "format.hpp"
 #include "I18N.hpp"

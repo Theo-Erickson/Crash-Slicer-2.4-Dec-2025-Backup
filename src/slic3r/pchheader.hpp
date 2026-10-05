@@ -183,9 +183,11 @@
 #include <wx/wxprec.h>
 #include <wx/zipstrm.h>
 
-#include "libslic3r/Config.hpp"
-#include "libslic3r/PrintConfig.hpp"
-#include "libslic3r/TriangleMesh.hpp"
+// Config.hpp, PrintConfig.hpp and TriangleMesh.hpp are intentionally NOT
+// precompiled here. They change often during development, and any edit to them
+// (or to a header they include) invalidates this PCH and forces a full
+// libslic3r_gui rebuild. Translation units that use them include them directly.
+// See build-tweaks/README.md for the rationale and how to revert.
 #include "libslic3r/Point.hpp"
 #include "libslic3r/MultiPoint.hpp"
 #include "libslic3r/Polygon.hpp"

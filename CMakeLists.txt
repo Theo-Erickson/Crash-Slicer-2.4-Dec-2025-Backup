@@ -111,6 +111,10 @@ option(SLIC3R_BUNDLED_WARNINGS  "Emit compiler warnings for bundled third-party 
 option(SLIC3R_MSVC_COMPILE_PARALLEL "Compile on Visual Studio in parallel" 1)
 option(SLIC3R_MSVC_PDB          "Generate PDB files on MSVC in Release mode" 1)
 option(SLIC3R_ASAN              "Enable ASan on Clang and GCC" 0)
+# Link with /LTCG (MSVC whole-program code generation). ON preserves the
+# historical shipping behavior. Turn OFF (-DORCA_LTCG=OFF) for faster local dev
+# links: it makes every relink noticeably quicker. See build-tweaks/README.md.
+option(ORCA_LTCG               "Link MSVC targets with /LTCG (whole program). OFF speeds up local dev relinks." 1)
 
 # Python stubgen module
 option(ORCA_BUILD_PYTHON_STUBGEN_MODULE "Build importable Python module for pybind11-stubgen" ON)
@@ -367,11 +371,16 @@ if (MSVC)
     # Disable warnings on comparison of unsigned and signed
     # C4018: signed/unsigned mismatch
     add_compile_options(/wd4018)
-    # Prevent linker restart when TBB (or other deps) built with /GL are linked
-	# Make your full (clean) build slower because it enables link-time code generation across all translation units.
-	# helps incremental builds by preventing the double-link restart from TBB
-    set(CMAKE_EXE_LINKER_FLAGS    "${CMAKE_EXE_LINKER_FLAGS} /LTCG")
-    set(CMAKE_SHARED_LINKER_FLAGS "${CMAKE_SHARED_LINKER_FLAGS} /LTCG")
+    # /LTCG once guarded against a linker restart when TBB was built with /GL.
+    # TBB is now built with TBB_ENABLE_IPO=OFF (deps/TBB/TBB.cmake) and no other
+    # linked dep enables IPO/GL, so no /GL objects reach the link and there is no
+    # restart to prevent. /LTCG then only adds whole-program code generation to
+    # every link, which slows the iterative edit/relink loop. Gated so local dev
+    # can drop it (-DORCA_LTCG=OFF); ON keeps the historical shipping behavior.
+    if (ORCA_LTCG)
+        set(CMAKE_EXE_LINKER_FLAGS    "${CMAKE_EXE_LINKER_FLAGS} /LTCG")
+        set(CMAKE_SHARED_LINKER_FLAGS "${CMAKE_SHARED_LINKER_FLAGS} /LTCG")
+    endif ()
 endif ()
 
 if (${CMAKE_CXX_COMPILER_ID} STREQUAL "AppleClang" AND ${CMAKE_CXX_COMPILER_VERSION} VERSION_GREATER 15)

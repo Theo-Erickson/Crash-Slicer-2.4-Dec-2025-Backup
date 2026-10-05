@@ -4920,12 +4920,21 @@ void PrintConfigDef::init_fff_params()
     def = this->add("tilt_angle", coFloat);
     def->label    = L("Tilt angle");
     def->category = L("Quality");
-    def->tooltip  = L("Angle of the tilted slicing plane from horizontal.");
+    def->tooltip  = L("Angle of the tilted slicing plane from horizontal. 10 degrees is the tested safe "
+                      "maximum on a stock P1S. Higher values are allowed but the slicer will warn you, "
+                      "since the toolhead may collide with the print. Resetting this setting returns it to "
+                      "10. Raise it only if your toolhead has extra clearance, for example a modified shroud, "
+                      "a pointier nozzle, or a different printer.");
     def->sidetext = u8"°";	// degrees, don't need translation
     def->min      = 0;
-    def->max      = 30;
+    // Crash Slicer: collision avoidance is by angle limit only (DESIGN section 1). 10 degrees is the
+    // tested safe maximum on a stock P1S; steeper tilts risk the hotend shroud clipping the uphill
+    // printed surface, and the risk grows with object height. This is a SOFT cap: values above 10 are
+    // allowed (for toolheads with more clearance) but make_tilt_z's guardrail warns, and the default
+    // stays 10 so the standard reset returns to the safe maximum.
+    def->max      = 45;
     def->mode     = comExpert;
-    def->set_default_value(new ConfigOptionFloat(15));
+    def->set_default_value(new ConfigOptionFloat(10));
 
     def = this->add("tilt_azimuth", coFloat);
     def->label    = L("Tilt azimuth");

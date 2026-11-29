@@ -111,6 +111,9 @@ public:
     wxBoxSizer *create_item_input(wxString title, wxString title2, wxString tooltip, std::string param, std::function<void(wxString)> onchange = {});
     wxBoxSizer *create_item_spinctrl(wxString title, wxString title2, wxString side_label, wxString tooltip, std::string param, int min, int max, std::function<void(int)> onchange = nullptr);
     wxBoxSizer *create_camera_orbit_mult_input(wxString title, wxString tooltip);
+    // Integer slider bound to an AppConfig int param, with a live value label.
+    // disp_scale multiplies the stored int only for display (e.g. 0.01 shows 170 as "1.70").
+    wxBoxSizer *create_item_slider(wxString title, wxString tooltip, std::string param, int range_min, int range_max, int default_value, wxString unit, double disp_scale = 1.0);
     wxBoxSizer *create_item_backup(wxString title, wxString tooltip);
     wxBoxSizer *create_item_auto_reslice(wxString title, wxString checkbox_tooltip, wxString delay_tooltip);
     wxBoxSizer *create_item_draco(wxString title, wxString side_label, wxString tooltip);

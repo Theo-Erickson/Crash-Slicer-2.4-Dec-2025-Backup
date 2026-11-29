@@ -12,6 +12,7 @@
 #include "wx/graphics.h"
 #include <wx/listimpl.cpp>
 #include <wx/display.h>
+#include <wx/slider.h>
 #include "NetworkTestDialog.hpp"
 #include "Widgets/StaticLine.hpp"
 #include "Widgets/RadioGroup.hpp"
@@ -954,6 +955,50 @@ wxBoxSizer *PreferencesDialog::create_camera_orbit_mult_input(wxString title, wx
     return sizer_input;
 }
 
+wxBoxSizer *PreferencesDialog::create_item_slider(wxString title, wxString tooltip, std::string param, int range_min, int range_max, int default_value, wxString unit, double disp_scale)
+{
+    wxBoxSizer *sizer = new wxBoxSizer(wxHORIZONTAL);
+    sizer->AddSpacer(FromDIP(DESIGN_LEFT_MARGIN));
+
+    auto tip = tooltip.IsEmpty() ? title : tooltip;
+
+    auto slider_title = new wxStaticText(m_parent, wxID_ANY, title, wxDefaultPosition, DESIGN_TITLE_SIZE, wxST_NO_AUTORESIZE);
+    slider_title->SetForegroundColour(DESIGN_GRAY900_COLOR);
+    slider_title->SetFont(::Label::Body_14);
+    slider_title->Wrap(DESIGN_TITLE_SIZE.x);
+    slider_title->SetToolTip(tip);
+
+    int cur = default_value;
+    auto saved = app_config->get(param);
+    if (!saved.empty())
+        cur = atoi(saved.c_str());
+    cur = std::min(std::max(cur, range_min), range_max);
+
+    auto slider = new wxSlider(m_parent, wxID_ANY, cur, range_min, range_max, wxDefaultPosition, wxSize(FromDIP(200), -1), wxSL_HORIZONTAL);
+    slider->SetToolTip(tip);
+
+    auto fmt = [disp_scale, unit](int v) -> wxString {
+        return disp_scale == 1.0 ? wxString::Format("%d%s", v, unit) : wxString::Format("%.2f%s", v * disp_scale, unit);
+    };
+    auto value_label = new wxStaticText(m_parent, wxID_ANY, fmt(cur), wxDefaultPosition, wxDefaultSize);
+    value_label->SetForegroundColour(DESIGN_GRAY900_COLOR);
+    value_label->SetFont(::Label::Body_14);
+
+    sizer->Add(slider_title, 0, wxALIGN_CENTER_VERTICAL);
+    sizer->Add(slider,       0, wxALIGN_CENTER_VERTICAL | wxLEFT, FromDIP(5));
+    sizer->Add(value_label,  0, wxALIGN_CENTER_VERTICAL | wxLEFT, FromDIP(8));
+
+    slider->Bind(wxEVT_SLIDER, [this, param, slider, value_label, fmt](wxCommandEvent &e) {
+        int v = slider->GetValue();
+        value_label->SetLabel(fmt(v));
+        app_config->set(param, std::to_string(v));
+        app_config->save();
+        e.Skip();
+    });
+
+    return sizer;
+}
+
 wxBoxSizer *PreferencesDialog::create_item_backup(wxString title, wxString tooltip)
 {
     wxBoxSizer *m_sizer_input = new wxBoxSizer(wxHORIZONTAL);
@@ -1853,6 +1898,26 @@ void PreferencesDialog::create_items()
 
     auto item_auto_arrange     = create_item_checkbox(_L("Auto arrange plate after cloning"), "", "auto_arrange");
     g_sizer->Add(item_auto_arrange);
+
+    auto item_arrange_snap_anim = create_item_checkbox(_L("Animate objects into place when arranging"), _L("If enabled, objects glide to their new positions after auto-arrange instead of snapping instantly."), "arrange_snap_animation");
+    g_sizer->Add(item_arrange_snap_anim);
+
+    std::vector<wxString>    ArrEaseLabels = { _L("Linear"), _L("Ease in"), _L("Ease out"), _L("Ease in-out"), _L("Overshoot"), _L("Bounce") };
+    std::vector<std::string> ArrEaseValues = { "linear", "ease_in", "ease_out", "ease_in_out", "overshoot", "bounce" };
+    g_sizer->Add(create_item_combobox(_L("Arrange motion: interpolation"), _L("How objects accelerate as they glide into place."), "arrange_anim_easing", ArrEaseLabels, ArrEaseValues));
+
+    std::vector<wxString>    ArrPathLabels = { _L("Straight line"), _L("Arc"), _L("Sine weave"), _L("Lightning bolt"), _L("Drop from above") };
+    std::vector<std::string> ArrPathValues = { "straight", "arc", "sine", "lightning", "drop" };
+    g_sizer->Add(create_item_combobox(_L("Arrange motion: path"), _L("The shape of the route each object travels to its spot."), "arrange_anim_path", ArrPathLabels, ArrPathValues));
+
+    std::vector<wxString>    ArrSeqLabels = { _L("All at once"), _L("Staggered"), _L("One at a time") };
+    std::vector<std::string> ArrSeqValues = { "all", "stagger", "one" };
+    g_sizer->Add(create_item_combobox(_L("Arrange motion: sequence"), _L("Whether objects move together, offset in time, or one after another."), "arrange_anim_sequence", ArrSeqLabels, ArrSeqValues));
+
+    g_sizer->Add(create_item_slider(_L("Arrange motion: duration"), _L("How long each object takes to reach its spot."), "arrange_anim_duration_ms", 120, 1200, 480, " ms"));
+    g_sizer->Add(create_item_slider(_L("Arrange motion: overshoot"), _L("How far past the target the Overshoot interpolation reaches before settling (ignored by the other interpolations)."), "arrange_anim_overshoot", 0, 400, 170, "", 0.01));
+    g_sizer->Add(create_item_slider(_L("Arrange motion: path amount"), _L("Size of the arc, wave or zig-zag, or the drop height, in mm (ignored by the straight path)."), "arrange_anim_amplitude", 0, 80, 15, " mm"));
+    g_sizer->Add(create_item_slider(_L("Arrange motion: stagger"), _L("Delay between objects when Sequence is Staggered."), "arrange_anim_stagger_ms", 0, 300, 60, " ms"));
 
     //// CONTROL > Slicing
     g_sizer->Add(create_item_title(_L("Slicing")), 1, wxEXPAND);

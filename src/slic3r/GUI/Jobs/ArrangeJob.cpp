@@ -492,6 +492,18 @@ void ArrangeJob::prepare()
 #endif
 
     check_unprintable();
+
+    // Capture pre-arrange world offsets for the auto-arrange "snap" animation. Done here,
+    // on the main thread before arranging, so finalize() can diff against the new positions.
+    m_start_offsets.clear();
+    {
+        const Model& model = m_plater->model();
+        for (size_t oidx = 0; oidx < model.objects.size(); ++oidx) {
+            const ModelObject* mo = model.objects[oidx];
+            for (size_t iidx = 0; iidx < mo->instances.size(); ++iidx)
+                m_start_offsets[std::make_pair(int(oidx), int(iidx))] = mo->instances[iidx]->get_offset();
+        }
+    }
 }
 
 void ArrangeJob::check_unprintable()
@@ -732,6 +744,31 @@ void ArrangeJob::finalize(bool canceled, std::exception_ptr &eptr) {
     wxGetApp().obj_list()->reload_all_plates();
 
     m_plater->update();
+
+    // Auto-arrange "snap" animation (visual only): glide objects from their pre-arrange
+    // positions to the arranged ones. Gated on the app setting; the canvas owns the easing.
+    if (!canceled && wxGetApp().app_config->get_bool("arrange_snap_animation")) {
+        std::map<std::pair<int, int>, Vec3d> deltas;
+        const Model&  model    = m_plater->model();
+        const double  bed_diag = m_plater->build_volume().bounding_box().size().head<2>().norm();
+        for (size_t oidx = 0; oidx < model.objects.size(); ++oidx) {
+            const ModelObject* mo = model.objects[oidx];
+            for (size_t iidx = 0; iidx < mo->instances.size(); ++iidx) {
+                auto key = std::make_pair(int(oidx), int(iidx));
+                auto it  = m_start_offsets.find(key);
+                if (it == m_start_offsets.end())
+                    continue;
+                Vec3d delta = it->second - mo->instances[iidx]->get_offset(); // start - final
+                delta.z()   = 0.0;
+                const double dist = delta.norm();
+                // Skip no-ops and cross-plate jumps (those would fly across the whole scene).
+                if (dist > 1e-3 && dist < bed_diag * 1.25)
+                    deltas[key] = delta;
+            }
+        }
+        if (!deltas.empty())
+            static_cast<GLCanvas3D*>(m_plater->canvas3D())->start_arrange_animation(deltas);
+    }
 
     m_plater->m_arrange_running.store(false);
 }

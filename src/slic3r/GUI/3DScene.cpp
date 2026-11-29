@@ -379,6 +379,9 @@ Transform3d GLVolume::world_matrix() const
 
     m.translation()(2) += m_sla_shift_z;
     m.translate(ofs2ass + volofs2obj);
+    // Auto-arrange "snap" animation: transient world-space glide offset (XY), cosmetic only.
+    if (!m_arrange_anim_offset.isZero())
+        m.translation() += m_arrange_anim_offset;
     return m;
 }
 

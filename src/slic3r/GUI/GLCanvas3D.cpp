@@ -1289,7 +1289,9 @@ GLCanvas3D::GLCanvas3D(wxGLCanvas* canvas, Bed3D &bed)
             m_preview_anim_timer.Stop();
         }
     });
-    
+
+    m_arrange_anim_timer.Bind(wxEVT_TIMER, [this](wxTimerEvent&) { _advance_arrange_animation(); });
+
     m_selection.set_volumes(&m_volumes.volumes);
 
     const wxString alt   = GUI::shortkey_alt_prefix();
@@ -1324,6 +1326,7 @@ GLCanvas3D::~GLCanvas3D()
 
     m_path_player.save_config(wxGetApp().app_config);
     m_preview_anim_timer.Stop();
+    m_arrange_anim_timer.Stop();
     m_sel_plate_toolbar.del_all_item();
     m_sel_plate_toolbar.del_stats_item();
 }
@@ -1466,6 +1469,7 @@ void GLCanvas3D::reset_volumes()
 
     _set_current();
 
+    stop_arrange_animation();
     m_selection.clear();
     m_volumes.clear();
     m_dirty = true;
@@ -4215,6 +4219,181 @@ void GLCanvas3D::on_set_color_timer(wxTimerEvent& evt)
     if (m_gizmos.get_current_type() != GLGizmosManager::MmSegmentation)
         obj_list->set_extruder_for_selected_items(1);
     m_timer_set_color.Stop();
+}
+
+// ----------------------------------------------------------------------------
+// Auto-arrange "snap" animation: configurable interpolation + path + sequencing.
+// The styles here mirror the interactive motion lab; everything is computed from
+// each object's (start - final) XY delta, so no extra per-object state is needed.
+// ----------------------------------------------------------------------------
+namespace {
+    enum ArrEasing { AE_Linear, AE_EaseIn, AE_EaseOut, AE_EaseInOut, AE_Overshoot, AE_Bounce };
+    enum ArrPath   { AP_Straight, AP_Arc, AP_Sine, AP_Lightning, AP_Drop };
+    static const double ARR_PI = 3.14159265358979323846;
+
+    int parse_arr_easing(const std::string& s) {
+        if (s == "linear")      return AE_Linear;
+        if (s == "ease_in")     return AE_EaseIn;
+        if (s == "ease_out")    return AE_EaseOut;
+        if (s == "ease_in_out") return AE_EaseInOut;
+        if (s == "bounce")      return AE_Bounce;
+        return AE_Overshoot; // default
+    }
+    int parse_arr_path(const std::string& s) {
+        if (s == "arc")       return AP_Arc;
+        if (s == "sine")      return AP_Sine;
+        if (s == "lightning") return AP_Lightning;
+        if (s == "drop")      return AP_Drop;
+        return AP_Straight;
+    }
+    int arr_cfg_int(const std::string& s, int fallback) {
+        return s.empty() ? fallback : atoi(s.c_str());
+    }
+
+    double arr_bounce(double t) {
+        const double n = 7.5625, d = 2.75;
+        if (t < 1.0 / d)       return n * t * t;
+        if (t < 2.0 / d)     { t -= 1.5 / d;  return n * t * t + 0.75; }
+        if (t < 2.5 / d)     { t -= 2.25 / d; return n * t * t + 0.9375; }
+        t -= 2.625 / d;        return n * t * t + 0.984375;
+    }
+    // Eased progress 0..1 (may exceed 1 for Overshoot).
+    double arr_ease(double t, int easing, double k) {
+        switch (easing) {
+        case AE_Linear:    return t;
+        case AE_EaseIn:    return t * t * t;
+        case AE_EaseOut:   return 1.0 - std::pow(1.0 - t, 3.0);
+        case AE_EaseInOut: return t < 0.5 ? 4.0 * t * t * t : 1.0 - std::pow(-2.0 * t + 2.0, 3.0) / 2.0;
+        case AE_Bounce:    return arr_bounce(t);
+        case AE_Overshoot:
+        default: { const double c1 = k, c3 = k + 1.0, tm = t - 1.0; return 1.0 + c3 * tm * tm * tm + c1 * tm * tm; }
+        }
+    }
+    // Angular zig-zag profile (signed fraction of amplitude) along progress e.
+    double arr_jag(double e) {
+        static const double kx[] = { 0.0, 0.16, 0.32, 0.5, 0.66, 0.82, 1.0 };
+        static const double kv[] = { 0.0, 1.0, -0.72, 0.88, -0.55, 0.3, 0.0 };
+        for (int i = 1; i < 7; ++i)
+            if (e <= kx[i]) { const double f = (e - kx[i - 1]) / (kx[i] - kx[i - 1]); return kv[i - 1] + (kv[i] - kv[i - 1]) * f; }
+        return 0.0;
+    }
+    // Visual world offset (relative to the object's final position) at eased progress e.
+    // delta = start - final (XY); amp in mm. Z is non-zero only for the Drop path.
+    Vec3d arr_path_offset(const Vec3d& delta, double e, int path, double amp) {
+        // travel direction (final - start) and its in-plane perpendicular
+        const double tx = -delta.x(), ty = -delta.y();
+        double len = std::hypot(tx, ty); if (len < 1e-6) len = 1.0;
+        const double px = -ty / len, py = tx / len;
+        switch (path) {
+        case AP_Arc: {
+            const double u = 1.0 - e;
+            const double crx = delta.x() * 0.5 + px * amp, cry = delta.y() * 0.5 + py * amp;
+            return Vec3d(u * u * delta.x() + 2.0 * u * e * crx, u * u * delta.y() + 2.0 * u * e * cry, 0.0);
+        }
+        case AP_Sine:      { const double o = std::sin(e * ARR_PI * 3.0) * amp; return Vec3d(delta.x() * (1.0 - e) + px * o, delta.y() * (1.0 - e) + py * o, 0.0); }
+        case AP_Lightning: { const double o = arr_jag(e) * amp;                 return Vec3d(delta.x() * (1.0 - e) + px * o, delta.y() * (1.0 - e) + py * o, 0.0); }
+        case AP_Drop:      return Vec3d(delta.x() * (1.0 - e), delta.y() * (1.0 - e), amp * 3.0 * (1.0 - e)); // descend onto the bed
+        case AP_Straight:
+        default:           return Vec3d(delta.x() * (1.0 - e), delta.y() * (1.0 - e), 0.0);
+        }
+    }
+} // anonymous namespace
+
+void GLCanvas3D::start_arrange_animation(const std::map<std::pair<int, int>, Vec3d>& deltas)
+{
+    // A fresh arrange supersedes any animation still in flight.
+    stop_arrange_animation();
+
+    // Snapshot the style settings once (the motion lab chooses these).
+    AppConfig* cfg      = wxGetApp().app_config;
+    m_arr_easing        = parse_arr_easing(cfg->get("arrange_anim_easing"));
+    m_arr_path          = parse_arr_path(cfg->get("arrange_anim_path"));
+    const std::string seq = cfg->get("arrange_anim_sequence");
+    m_arr_duration_ms   = std::max(60, arr_cfg_int(cfg->get("arrange_anim_duration_ms"), 480));
+    m_arr_overshoot     = arr_cfg_int(cfg->get("arrange_anim_overshoot"), 170) / 100.0; // stored x100
+    m_arr_amplitude_mm  = arr_cfg_int(cfg->get("arrange_anim_amplitude"), 15);
+    const double stagger_ms = arr_cfg_int(cfg->get("arrange_anim_stagger_ms"), 60);
+
+    // Keep the nonzero moves, ordered by distance (farthest first) for a pleasing cascade.
+    std::vector<std::pair<std::pair<int, int>, Vec3d>> items;
+    for (const auto& kv : deltas) {
+        Vec3d d = kv.second; d.z() = 0.0;
+        if (d.norm() > 1e-3) items.emplace_back(kv.first, d);
+    }
+    if (items.empty())
+        return;
+    std::sort(items.begin(), items.end(), [](const auto& a, const auto& b) { return a.second.norm() > b.second.norm(); });
+
+    double max_delay = 0.0;
+    for (size_t i = 0; i < items.size(); ++i) {
+        double delay = 0.0;
+        if      (seq == "stagger") delay = double(i) * stagger_ms;
+        else if (seq == "one")     delay = double(i) * m_arr_duration_ms;
+        max_delay = std::max(max_delay, delay);
+        m_arrange_anim_items[items[i].first] = ArrangeAnimItem{ items[i].second, delay };
+    }
+    m_arr_total_ms = m_arr_duration_ms + max_delay;
+
+    // Seed each matching volume at its start position (progress 0).
+    for (GLVolume* v : m_volumes.volumes) {
+        auto it = m_arrange_anim_items.find({ v->object_idx(), v->instance_idx() });
+        if (it != m_arrange_anim_items.end())
+            v->set_arrange_anim_offset(arr_path_offset(it->second.delta, 0.0, m_arr_path, m_arr_amplitude_mm));
+    }
+
+    m_arrange_anim_active   = true;
+    m_arrange_anim_start_ms = timestamp_now();
+    if (!m_arrange_anim_timer.IsRunning())
+        m_arrange_anim_timer.Start(16); // ~60 fps
+    set_as_dirty();
+    request_extra_frame();
+}
+
+void GLCanvas3D::stop_arrange_animation()
+{
+    if (m_arrange_anim_timer.IsRunning())
+        m_arrange_anim_timer.Stop();
+    // Clear any residual offsets so nothing is left visually shifted after an interruption.
+    if (!m_arrange_anim_items.empty()) {
+        for (GLVolume* v : m_volumes.volumes) {
+            if (m_arrange_anim_items.count({ v->object_idx(), v->instance_idx() }) != 0)
+                v->set_arrange_anim_offset(Vec3d::Zero());
+        }
+    }
+    m_arrange_anim_items.clear();
+    m_arrange_anim_active = false;
+}
+
+void GLCanvas3D::_advance_arrange_animation()
+{
+    if (!m_arrange_anim_active) {
+        m_arrange_anim_timer.Stop();
+        return;
+    }
+
+    const double elapsed  = double(timestamp_now() - m_arrange_anim_start_ms);
+    const bool   finished = elapsed >= m_arr_total_ms;
+
+    for (GLVolume* v : m_volumes.volumes) {
+        auto it = m_arrange_anim_items.find({ v->object_idx(), v->instance_idx() });
+        if (it == m_arrange_anim_items.end())
+            continue;
+        double t = (elapsed - it->second.delay_ms) / m_arr_duration_ms;
+        if (t < 0.0) t = 0.0;
+        if (t > 1.0) t = 1.0;
+        if (t >= 1.0) {
+            v->set_arrange_anim_offset(Vec3d::Zero()); // land exactly on the arranged spot
+        } else {
+            const double e = arr_ease(t, m_arr_easing, m_arr_overshoot);
+            v->set_arrange_anim_offset(arr_path_offset(it->second.delta, e, m_arr_path, m_arr_amplitude_mm));
+        }
+    }
+
+    set_as_dirty();
+    request_extra_frame();
+
+    if (finished)
+        stop_arrange_animation();
 }
 
 

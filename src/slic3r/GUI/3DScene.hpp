@@ -319,6 +319,13 @@ public:
     void set_offset_to_assembly(const Vec3d& offset) { m_offset_to_assembly = offset; set_bounding_boxes_as_dirty(); }
     Vec3d get_offset_to_assembly() { return m_offset_to_assembly; }
 
+    // Transient render-only offset (world space) for the auto-arrange "snap" animation.
+    // Applied in world_matrix(); deliberately does NOT touch the model or mark bounding
+    // boxes dirty, so it is purely cosmetic and reverts to zero when the animation ends.
+    Vec3d               m_arrange_anim_offset{ Vec3d::Zero() };
+    void  set_arrange_anim_offset(const Vec3d& offset) { m_arrange_anim_offset = offset; }
+    Vec3d get_arrange_anim_offset() const { return m_arrange_anim_offset; }
+
     int                 object_idx() const { return this->composite_id.object_id; }
     int                 volume_idx() const { return this->composite_id.volume_id; }
     int                 instance_idx() const { return this->composite_id.instance_id; }

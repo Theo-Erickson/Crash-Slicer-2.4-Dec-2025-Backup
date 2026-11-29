@@ -2895,7 +2895,7 @@ bool GUI_App::on_init_inner()
         if (app_config->get("associate_gcode") == "true")
             associate_files(L"gcode");
 
-        // Register the "Slice in background with OrcaSlicer" Explorer context
+        // Register the "Slice in background with CrashSlicer" Explorer context
         // menu for .stl/.3mf (idempotent; v0 registers unconditionally).
         register_background_slice_menu();
 #endif // __WXMSW__

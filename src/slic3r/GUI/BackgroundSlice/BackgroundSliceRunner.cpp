@@ -301,7 +301,7 @@ static bool resolve_job_from_cache(const std::string& cache_dir, const std::stri
     PresetCache cache = read_preset_cache(cache_dir);
     if (!cache.ok) {
         wxMessageBox(_L("The background-slice preset cache is missing or invalid.\n"
-                        "Open OrcaSlicer once to rebuild it, then try again."),
+                        "Open CrashSlicer once to rebuild it, then try again."),
                      _L("Background Slice"), wxICON_ERROR);
         return false;
     }

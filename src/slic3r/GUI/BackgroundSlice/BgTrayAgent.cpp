@@ -85,7 +85,7 @@ void TrayAgentIcon::append_job(wxMenu* menu, const RecentSliceEntry& e)
 wxMenu* TrayAgentIcon::CreatePopupMenu()
 {
     wxMenu* menu = new wxMenu();
-    append_menu_item(menu, wxID_ANY, _L("Show OrcaSlicer"), "",
+    append_menu_item(menu, wxID_ANY, _L("Show CrashSlicer"), "",
         [this](wxCommandEvent&) { m_agent->show_main_window(); }, "", this);
     append_menu_item(menu, wxID_ANY, _L("Slice a file in background…"), "",
         [this](wxCommandEvent&) { m_agent->slice_a_file(); }, "", this);
@@ -163,8 +163,8 @@ void BgTrayAgent::apply_visibility()
     const bool want = tray_should_be_visible(m_mode, m_slicing);
     if (want) {
         if (m_img.IsOk())
-            m_icon->SetIcon(m_img, m_slicing ? _L("OrcaSlicer — slicing in background…")
-                                             : _L("OrcaSlicer — background slicing available"));
+            m_icon->SetIcon(m_img, m_slicing ? _L("CrashSlicer — slicing in background…")
+                                             : _L("CrashSlicer — background slicing available"));
     } else if (m_icon->IsIconInstalled()) {
         m_icon->RemoveIcon();
     }
@@ -190,7 +190,7 @@ void BgTrayAgent::on_slice_finished(const SliceResult& r)
     m_last_reveal = r.reveal_path;
 
     apply_visibility();   // reverts tooltip (Always) or keeps icon up briefly (OnlyWhileSlicing)
-    set_tooltip(r.ok ? _L("OrcaSlicer — slice complete") : _L("OrcaSlicer — slice failed"));
+    set_tooltip(r.ok ? _L("CrashSlicer — slice complete") : _L("CrashSlicer — slice failed"));
 
 #ifdef __WXMSW__
     if (m_icon && m_icon->IsIconInstalled())

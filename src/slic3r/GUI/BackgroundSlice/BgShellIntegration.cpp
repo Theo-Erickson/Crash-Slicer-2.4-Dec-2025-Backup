@@ -64,7 +64,7 @@ std::wstring real_exe_path()
 void register_for_ext(const std::wstring& ext, const std::wstring& exe)
 {
     const std::wstring base = verb_key(ext);
-    set_key_default(HKEY_CURRENT_USER, base, L"Slice in background with OrcaSlicer");
+    set_key_default(HKEY_CURRENT_USER, base, L"Slice in background with CrashSlicer");
     set_key_named(HKEY_CURRENT_USER, base, L"Icon", L"\"" + exe + L"\",0");
     set_key_default(HKEY_CURRENT_USER, base + L"\\command", L"\"" + exe + L"\" --background-slice \"%1\"");
 }

@@ -136,7 +136,7 @@ void TrayIcon::append_job(wxMenu* menu, const Slic3r::BackgroundSlice::RecentSli
 wxMenu* TrayIcon::CreatePopupMenu()
 {
     wxMenu* menu = new wxMenu();
-    append_menu_item(menu, wxID_ANY, _L("Open OrcaSlicer"), "",
+    append_menu_item(menu, wxID_ANY, _L("Open CrashSlicer"), "",
         [this](wxCommandEvent&) { m_host->open_orca(); }, "", this);
     if (m_host->has_reveal())
         append_menu_item(menu, wxID_ANY, _L("Open output folder"), "",
@@ -246,7 +246,7 @@ void TrayHost::on_done(const SliceResult& r)
     if (m_open)   m_open->Enable(r.ok && !m_reveal.empty());
     if (m_dlg)    m_dlg->Layout();
 
-    set_tooltip(r.ok ? _L("OrcaSlicer — slice complete") : _L("OrcaSlicer — slice failed"));
+    set_tooltip(r.ok ? _L("CrashSlicer — slice complete") : _L("CrashSlicer — slice failed"));
 
 #ifdef __WXMSW__
     if (m_icon) {
@@ -272,7 +272,7 @@ void TrayHost::run()
     // CrashSlicer-branded tray icon (multi-size .ico -> crisp at notification-area size).
     m_img = wxIcon(wxString::FromUTF8(Slic3r::var("CrashSlicer.ico").c_str()), wxBITMAP_TYPE_ICO);
     if (m_img.IsOk())
-        m_icon->SetIcon(m_img, _L("OrcaSlicer — slicing in background…"));
+        m_icon->SetIcon(m_img, _L("CrashSlicer — slicing in background…"));
     else
         BOOST_LOG_TRIVIAL(warning) << "[bgslice] tray icon image failed to load";
 

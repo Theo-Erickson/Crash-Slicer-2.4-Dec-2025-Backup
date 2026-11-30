@@ -53,12 +53,12 @@ It ships with a CRASH Space theme and icon, and community default profiles.
 </table>
 
 <p align="center">
-  <a href="https://github.com/Theo-Erickson/CrashSlicer/releases/latest"><img alt="Download CrashSlicer 2.4.0-v2" src="https://img.shields.io/badge/Download%20CrashSlicer-2.4.0--v2-f89939?style=for-the-badge&logo=github&logoColor=white" height="56"></a>
+  <a href="https://github.com/Theo-Erickson/CrashSlicer/releases/latest"><img alt="Download CrashSlicer 2.4.0-v2" src="https://img.shields.io/badge/Download%20CrashSlicer-2.4.0--v2-f89939?style=for-the-badge&logo=github&logoColor=white" width="520"></a>
 </p>
 <p align="center">
-  <a href="https://github.com/Theo-Erickson/CrashSlicer/releases/latest"><img alt="Download for Windows" src="https://img.shields.io/badge/Windows-Download-0078d4?style=for-the-badge&logo=windows&logoColor=white"></a>
-  <a href="https://github.com/Theo-Erickson/CrashSlicer/releases/latest"><img alt="Download for macOS" src="https://img.shields.io/badge/macOS-Download-2e2e2e?style=for-the-badge&logo=apple&logoColor=white"></a>
-  <a href="https://github.com/Theo-Erickson/CrashSlicer/releases/latest"><img alt="Download for Linux" src="https://img.shields.io/badge/Linux-Download-e95420?style=for-the-badge&logo=linux&logoColor=white"></a>
+  <a href="https://github.com/Theo-Erickson/CrashSlicer/releases/latest"><img alt="Download for Windows" src="https://img.shields.io/badge/Windows-Download-0078d4?style=for-the-badge&logo=windows&logoColor=white" width="240"></a>
+  <a href="https://github.com/Theo-Erickson/CrashSlicer/releases/latest"><img alt="Download for macOS" src="https://img.shields.io/badge/macOS-Download-2e2e2e?style=for-the-badge&logo=apple&logoColor=white" width="240"></a>
+  <a href="https://github.com/Theo-Erickson/CrashSlicer/releases/latest"><img alt="Download for Linux" src="https://img.shields.io/badge/Linux-Download-e95420?style=for-the-badge&logo=linux&logoColor=white" width="240"></a>
 </p>
 
 > [!NOTE]
@@ -460,12 +460,12 @@ the rest are set where you use them:
 ## Download
 
 <p align="center">
-  <a href="https://github.com/Theo-Erickson/CrashSlicer/releases/latest"><img alt="Download CrashSlicer 2.4.0-v2" src="https://img.shields.io/badge/Download%20CrashSlicer-2.4.0--v2-f89939?style=for-the-badge&logo=github&logoColor=white" height="56"></a>
+  <a href="https://github.com/Theo-Erickson/CrashSlicer/releases/latest"><img alt="Download CrashSlicer 2.4.0-v2" src="https://img.shields.io/badge/Download%20CrashSlicer-2.4.0--v2-f89939?style=for-the-badge&logo=github&logoColor=white" width="520"></a>
 </p>
 <p align="center">
-  <a href="https://github.com/Theo-Erickson/CrashSlicer/releases/latest"><img alt="Download for Windows" src="https://img.shields.io/badge/Windows-Download-0078d4?style=for-the-badge&logo=windows&logoColor=white"></a>
-  <a href="https://github.com/Theo-Erickson/CrashSlicer/releases/latest"><img alt="Download for macOS" src="https://img.shields.io/badge/macOS-Download-2e2e2e?style=for-the-badge&logo=apple&logoColor=white"></a>
-  <a href="https://github.com/Theo-Erickson/CrashSlicer/releases/latest"><img alt="Download for Linux" src="https://img.shields.io/badge/Linux-Download-e95420?style=for-the-badge&logo=linux&logoColor=white"></a>
+  <a href="https://github.com/Theo-Erickson/CrashSlicer/releases/latest"><img alt="Download for Windows" src="https://img.shields.io/badge/Windows-Download-0078d4?style=for-the-badge&logo=windows&logoColor=white" width="240"></a>
+  <a href="https://github.com/Theo-Erickson/CrashSlicer/releases/latest"><img alt="Download for macOS" src="https://img.shields.io/badge/macOS-Download-2e2e2e?style=for-the-badge&logo=apple&logoColor=white" width="240"></a>
+  <a href="https://github.com/Theo-Erickson/CrashSlicer/releases/latest"><img alt="Download for Linux" src="https://img.shields.io/badge/Linux-Download-e95420?style=for-the-badge&logo=linux&logoColor=white" width="240"></a>
 </p>
 
 Every download is on the [latest release page](https://github.com/Theo-Erickson/CrashSlicer/releases/latest).

@@ -147,7 +147,6 @@ jobs:
     name: "Flatpak"
     # CrashSlicer: skipped on the fork. The gnome-50 SDK's newer CMake breaks the bundled Boost
     # configure on this 2.4 base; the Linux AppImage covers Linux until that's backported.
-    if: ${{ github.repository == 'OrcaSlicer/OrcaSlicer' }}
     container:
       image: ghcr.io/flathub-infra/flatpak-github-actions:gnome-50
       options: --privileged
@@ -166,7 +165,7 @@ jobs:
           - arch: aarch64
             runner: ubuntu-24.04-arm
     # Don't run scheduled builds on forks; skip entirely on self-hosted runners
-    if: ${{ !cancelled() && !vars.SELF_HOSTED && (github.event_name != 'schedule' || github.repository == 'OrcaSlicer/OrcaSlicer') }}
+    if: ${{ github.repository == 'OrcaSlicer/OrcaSlicer' && !cancelled() && !vars.SELF_HOSTED && (github.event_name != 'schedule' || github.repository == 'OrcaSlicer/OrcaSlicer') }}
 
     runs-on: ${{ matrix.variant.runner }}
     env:

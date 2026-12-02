@@ -381,43 +381,43 @@ void AlignmentSnapTool::render_panel(float x, float y, float scale)
     const bool en = m_settings.enabled;
     if (!en) ImGui::PushStyleVar(ImGuiStyleVar_Alpha, ImGui::GetStyle().Alpha * 0.5f);
 
-    // Preset table (both modes). Each preset is a combination of the four snap types.
-    struct SnapPreset { const char* name; bool e, c, k, s; };
-    static const SnapPreset PRESETS[] = {
-        { L("None"),         false, false, false, false },
-        { L("Edges"),        true,  false, false, false },
-        { L("Centers"),      false, true,  false, false },
-        { L("Alignment"),    true,  true,  false, false },
-        { L("Contact"),      false, false, true,  false },
-        { L("Row building"), false, true,  false, true  },
-        { L("Everything"),   true,  true,  true,  true  },
+    // A checkbox bound to one setting; edits are ignored while snapping is off.
+    auto check = [&](const wxString& label, bool& value) {
+        bool v = value;
+        if (imgui->bbl_checkbox(label, v) && en) { value = v; dirty = true; }
     };
-    auto matches = [&](const SnapPreset& p) {
-        return m_settings.edge_align == p.e && m_settings.center_align == p.c
-            && m_settings.contact == p.k && m_settings.spacing_propagation == p.s;
-    };
-    const char* cur_preset = L("Custom");
-    for (const SnapPreset& p : PRESETS) if (matches(p)) { cur_preset = p.name; break; }
 
-    ImGui::AlignTextToFramePadding();
-    imgui->text(_L("Preset"));
-    ImGui::SameLine();
-    ImGui::SetNextItemWidth(150.0f);
-    if (ImGui::BeginCombo("##snap_preset", _u8L(cur_preset).c_str())) {
-        for (const SnapPreset& p : PRESETS) {
-            const std::string label = _u8L(p.name) + "##" + p.name; // translated text, stable id
-            if (ImGui::Selectable(label.c_str(), matches(p)) && en) {
-                m_settings.edge_align          = p.e;
-                m_settings.center_align        = p.c;
-                m_settings.contact             = p.k;
-                m_settings.spacing_propagation = p.s;
-                dirty = true;
+    // The snap types, two per row, each with an illustrated tooltip.
+    if (ImGui::BeginTable("##snap_types", 2, ImGuiTableFlags_SizingFixedFit)) {
+        ImGui::TableNextColumn();
+        check(_L("Edges"), m_settings.edge_align);
+        tip_img(_utf8(L("Snap when an edge lines up flush with a neighbor's matching edge (left/right/top/bottom).")), m_tex_edge);
+        ImGui::TableNextColumn();
+        check(_L("Centers"), m_settings.center_align);
+        tip_img(_utf8(L("Snap when centers line up, so two objects share a common centerline.")), m_tex_center);
+        ImGui::TableNextColumn();
+        check(_L("Contact"), m_settings.contact);
+        tip_img(_utf8(L("Snap objects so their edges just touch, with no gap and no overlap.")), m_tex_contact);
+        ImGui::TableNextColumn();
+        check(_L("Spacing (row)"), m_settings.spacing_propagation);
+        tip_img(_utf8(L("Detect an evenly spaced, aligned row of objects and snap the dragged one to continue the same spacing.")), m_tex_row);
+        if (m_advanced_mode) {
+            ImGui::TableNextColumn();
+            check(_L("Fixed gap"), m_settings.gap_snap);
+            tip_img(_utf8(L("Snap facing edges so the objects sit exactly the set gap apart.")), m_tex_contact);
+            ImGui::TableNextColumn();
+            if (m_settings.gap_snap) {
+                float gap = (float)m_settings.gap_mm;
+                ImGui::SetNextItemWidth(90.0f);
+                if (ImGui::SliderFloat("##snap_gap", &gap, 0.5f, 50.0f, "%.1f mm") && en) {
+                    m_settings.gap_mm = std::max(0.5f, gap); dirty = true;
+                }
+                tip(_utf8(L("Distance kept between facing edges when the fixed-gap snap engages.")));
             }
         }
-        ImGui::EndCombo();
+        ImGui::EndTable();
     }
-    tip(_utf8(L("Quick presets that set which snap types are active. Editing an individual type (advanced mode) shows 'Custom'.")));
-    { bool v = m_settings.show_targets; if (imgui->bbl_checkbox(_L("Show alignment targets"), v) && en) { m_settings.show_targets = v; dirty = true; } }
+    check(_L("Show alignment targets"), m_settings.show_targets);
     tip(_utf8(L("When one object is selected, show where it can go to align with its neighbors.\nClick a dotted outline to move the object there.")));
 
     if (m_advanced_mode) {
@@ -432,36 +432,19 @@ void AlignmentSnapTool::render_panel(float x, float y, float scale)
             m_settings.strength_px = strength; dirty = true;
         }
         tip(_utf8(L("Extra distance you must drag to pull out of an engaged snap (stickiness).\nHigher = harder to break away.")));
-        ImGui::Separator();
-        { bool v = m_settings.edge_align;          if (imgui->bbl_checkbox(_L("Edge alignment"), v)          && en) { m_settings.edge_align = v; dirty = true; } }
-        tip_img(_utf8(L("Snap when an edge lines up flush with a neighbor's matching edge (left/right/top/bottom).")), m_tex_edge);
-        { bool v = m_settings.center_align;        if (imgui->bbl_checkbox(_L("Center alignment"), v)        && en) { m_settings.center_align = v; dirty = true; } }
-        tip_img(_utf8(L("Snap when centers line up, so two objects share a common centerline.")), m_tex_center);
-        { bool v = m_settings.contact;             if (imgui->bbl_checkbox(_L("Contact"), v)                 && en) { m_settings.contact = v; dirty = true; } }
-        tip_img(_utf8(L("Snap objects so their edges just touch, with no gap and no overlap.")), m_tex_contact);
-        { bool v = m_settings.gap_snap;            if (imgui->bbl_checkbox(_L("Fixed gap"), v)               && en) { m_settings.gap_snap = v; dirty = true; } }
-        tip_img(_utf8(L("Snap facing edges so the objects sit exactly the gap below apart.")), m_tex_contact);
-        if (m_settings.gap_snap) {
-            float gap = (float)m_settings.gap_mm;
-            if (imgui->slider_float(_L("Gap (mm)"), &gap, 0.5f, 50.0f, "%.1f") && en) {
-                m_settings.gap_mm = std::max(0.5f, gap); dirty = true;
-            }
-            tip(_utf8(L("Distance kept between facing edges when the fixed-gap snap engages.")));
-        }
-        { bool v = m_settings.spacing_propagation; if (imgui->bbl_checkbox(_L("Propagate spacing (row)"), v) && en) { m_settings.spacing_propagation = v; dirty = true; } }
-        tip_img(_utf8(L("Detect an evenly spaced, aligned row of objects and snap the dragged one to continue the same spacing.")), m_tex_row);
 
         ImGui::Separator();
-        imgui->text(_L("Guide colors"));
+        // The three guide colors side by side.
         const ImGuiColorEditFlags col_flags = ImGuiColorEditFlags_NoInputs | ImGuiColorEditFlags_AlphaBar | ImGuiColorEditFlags_AlphaPreviewHalf;
-        if (ImGui::ColorEdit4((_utf8(L("Alignment line")) + "##snapcolL").c_str(), m_color_line,  col_flags) && en) dirty = true;
+        if (ImGui::ColorEdit4((_utf8(L("Line")) + "##snapcolL").c_str(), m_color_line, col_flags) && en) dirty = true;
         tip(_utf8(L("Color of the alignment guide lines.")));
-        if (ImGui::ColorEdit4((_utf8(L("Ghost box")) + "##snapcolG").c_str(),      m_color_ghost, col_flags) && en) dirty = true;
+        ImGui::SameLine();
+        if (ImGui::ColorEdit4((_utf8(L("Ghost")) + "##snapcolG").c_str(), m_color_ghost, col_flags) && en) dirty = true;
         tip(_utf8(L("Color of the ghosted neighbor footprints.")));
-        if (ImGui::ColorEdit4((_utf8(L("Spacing badge")) + "##snapcolB").c_str(),   m_color_badge, col_flags) && en) dirty = true;
+        ImGui::SameLine();
+        if (ImGui::ColorEdit4((_utf8(L("Spacing")) + "##snapcolB").c_str(), m_color_badge, col_flags) && en) dirty = true;
         tip(_utf8(L("Color of the row spacing lines and distance labels.")));
 
-        ImGui::Separator();
         ImGui::AlignTextToFramePadding();
         imgui->text(_L("Suppress key"));
         ImGui::SameLine();

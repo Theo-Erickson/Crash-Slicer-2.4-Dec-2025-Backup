@@ -46,7 +46,6 @@
 #include "IMToolbar.hpp"
 #include "slic3r/GUI/3DBed.hpp"
 #include "libslic3r/Slicing.hpp"
-#include "slic3r/GUI/AlignmentSnapTool.hpp"
 
 #include <float.h>
 
@@ -68,6 +67,7 @@ namespace Slic3r { class DynamicPrintConfig; }
 namespace Slic3r { class GLShaderProgram; }
 namespace Slic3r { struct GCodeProcessorResult; }
 namespace Slic3r::GUI { class ImGuiWrapper; }
+namespace Slic3r::GUI { class AlignmentSnapTool; }
 namespace libvgcode { struct PathVertex; }
 struct ImVec2;
 
@@ -960,7 +960,8 @@ private:
     ArrangeSettings m_arrange_settings_fff, m_arrange_settings_sla,
         m_arrange_settings_fff_seq_print;
 
-    AlignmentSnapTool m_snap; // Orca: alignment snapping while dragging
+    // Orca: alignment snapping while dragging. Held by pointer so its header stays out of this one.
+    std::unique_ptr<AlignmentSnapTool> m_snap;
 
     PrinterTechnology current_printer_technology() const;
 

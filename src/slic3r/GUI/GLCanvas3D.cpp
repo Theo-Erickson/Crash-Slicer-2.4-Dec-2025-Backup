@@ -8976,6 +8976,7 @@ void GLCanvas3D::apply_toolbar_layout()
     // The rebuild deletes the items: close what they own and drop the highlighter's pointer first.
     _deactivate_arrange_menu();
     _deactivate_layersediting_menu();
+    m_snap_listening_key = false; // Orca: the snap panel closes with its button
     m_toolbar_highlighter.invalidate();
     _init_main_toolbar();
     m_main_toolbar.set_icon_dirty();

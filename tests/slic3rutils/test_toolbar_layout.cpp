@@ -46,6 +46,14 @@ TEST_CASE("ToolbarLayout merge inserts new stock ids after their stock predecess
     CHECK(merge_toolbar_group({"new", "a", "b"}, {"b", "a"}, {}).order == std::vector<std::string>{"new", "b", "a"});
 }
 
+TEST_CASE("ToolbarLayout places the snap button after arrange in a layout saved without it", "[ToolbarLayout]")
+{
+    const ToolbarLayout l = parse_toolbar_layout(R"({"version":1,"main":["arrange","add","addplate","orient"]})");
+    const auto arrange = std::find(l.main.order.begin(), l.main.order.end(), "arrange");
+    REQUIRE(arrange != l.main.order.end());
+    CHECK(*std::next(arrange) == "snap_align");
+}
+
 TEST_CASE("ToolbarLayout keeps the separator token", "[ToolbarLayout]")
 {
     const ToolbarLayout l = parse_toolbar_layout(R"({"version":1,"main":["|","add"],"main_hidden":["|"]})");
@@ -341,13 +349,13 @@ TEST_CASE("Main toolbar groups: grouping, moving and leaving work on the main or
 {
     ToolbarLayout l = stock_toolbar_layout();
     REQUIRE(group_icons(l, {"more", "orient", "fewer"}, "M"));
-    CHECK(l.main.order == Order{"add", "addplate", "orient", "more", "fewer", "arrange", "|", "splitobjects", "splitvolumes", "layersediting"});
+    CHECK(l.main.order == Order{"add", "addplate", "orient", "more", "fewer", "arrange", "snap_align", "|", "splitobjects", "splitvolumes", "layersediting"});
     CHECK(l.gizmos.order == stock_gizmo_bar_ids());
     CHECK(toolbar_rows(l, l.main)[2] == header(0));
     CHECK(toolbar_rows(l, l.gizmos).size() == stock_gizmo_bar_ids().size());
 
     REQUIRE(move_toolbar_row(l, header(0), -1));
-    CHECK(l.main.order == Order{"add", "orient", "more", "fewer", "addplate", "arrange", "|", "splitobjects", "splitvolumes", "layersediting"});
+    CHECK(l.main.order == Order{"add", "orient", "more", "fewer", "addplate", "arrange", "snap_align", "|", "splitobjects", "splitvolumes", "layersediting"});
     REQUIRE(remove_from_group(l, 0, {"fewer"}));
     CHECK(l.groups[0].members == Order{"orient", "more"});
     REQUIRE(add_to_group(l, 0, {"arrange"}));

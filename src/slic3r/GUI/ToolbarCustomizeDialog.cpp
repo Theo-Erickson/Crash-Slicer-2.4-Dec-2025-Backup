@@ -66,6 +66,7 @@ wxString toolbar_item_name(const std::string& id)
         {"addplate", {L("Add plate")}},
         {"orient", {L("Auto orient")}},
         {"arrange", {L("Arrange")}},
+        {"snap_align", {L("Alignment snapping settings")}},
         {"more", {L("Add instance")}},
         {"fewer", {L("Remove instance")}},
         {"splitobjects", {L("Split to objects")}},

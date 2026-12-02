@@ -6240,7 +6240,7 @@ void GLCanvas3D::on_mouse(wxMouseEvent& evt)
                 Vec3d snap_delta = cur_pos - m_mouse.drag.start_position_3D;
                 // Orca: apply alignment snapping. The configurable suppress key (Alt/Ctrl/Shift/None)
                 // held down bypasses it; feature is inert when disabled.
-                const bool snap_suppressed = m_snap_suppress_key != 0 && wxGetKeyState((wxKeyCode)m_snap_suppress_key);
+                const bool snap_suppressed = m_snap_suppress_key != 0 && get_key_state(wxKeyCode(m_snap_suppress_key));
                 if (m_snap_settings.enabled && !snap_suppressed && !m_snap_neighbors.empty()) {
                     const double px_per_mm = wxGetApp().plater()->get_camera().get_zoom();
                     m_snap_guides = AlignmentSnap::compute_snap(

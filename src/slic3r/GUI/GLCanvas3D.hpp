@@ -1800,7 +1800,7 @@ private:
     void render_snap_guides();
     // Orca: draw rails/landing spots for the selected object while idle, and track the hovered spot.
     void render_snap_targets();
-    // Orca: XY footprints of every snap-enabled instance except the selected ones.
+    // Orca: XY footprints of every instance except the selected ones.
     std::vector<AlignmentSnap::Neighbor> collect_snap_neighbors() const;
 #if ENABLE_RENDER_SELECTION_CENTER
     void _render_selection_center() { m_selection.render_center(m_gizmos.is_dragging()); }

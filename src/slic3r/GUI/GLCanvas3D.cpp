@@ -7914,7 +7914,7 @@ std::vector<AlignmentSnap::Neighbor> GLCanvas3D::collect_snap_neighbors() const
     const Selection::ObjectIdxsToInstanceIdxsMap& sel_content = m_selection.get_content();
     for (int oi = 0; oi < (int)m_model->objects.size(); ++oi) {
         const ModelObject* mo = m_model->objects[oi];
-        if (mo == nullptr || !mo->snap_alignment_enabled) continue;
+        if (mo == nullptr) continue;
         const auto sel_it = sel_content.find(oi);
         for (size_t ii = 0; ii < mo->instances.size(); ++ii) {
             // Skip the selected instances; sibling instances stay targets.

@@ -613,35 +613,6 @@ void MenuFactory::append_menu_item_set_visible(wxMenu* menu)
         []() { return true; }, m_parent);
 }
 
-// Orca: per-object opt-out of alignment snapping. Checked = object participates (default).
-void MenuFactory::append_menu_item_snap_alignment(wxMenu* menu)
-{
-    append_menu_check_item(menu, wxID_ANY, _L("Enable snap alignment"),
-        _L("Include this object in alignment snapping while dragging"),
-        [](wxCommandEvent&) {
-            const Selection& sel = plater()->canvas3D()->get_selection();
-            Model& model = plater()->model();
-            bool any_off = false;
-            for (const auto& kv : sel.get_content())
-                if ((size_t)kv.first < model.objects.size() && !model.objects[kv.first]->snap_alignment_enabled) { any_off = true; break; }
-            // If any selected object is opted out, turn all on; otherwise turn all off.
-            plater()->take_snapshot(any_off ? "Enable snap alignment" : "Disable snap alignment");
-            for (const auto& kv : sel.get_content())
-                if ((size_t)kv.first < model.objects.size())
-                    model.objects[kv.first]->snap_alignment_enabled = any_off;
-            plater()->set_plater_dirty(true);
-        }, nullptr,
-        []() { return true; },
-        []() -> bool {
-            const Selection& sel = plater()->canvas3D()->get_selection();
-            Model& model = plater()->model();
-            for (const auto& kv : sel.get_content())
-                if ((size_t)kv.first < model.objects.size() && !model.objects[kv.first]->snap_alignment_enabled)
-                    return false;
-            return true;
-        }, m_parent);
-}
-
 void MenuFactory::append_menu_item_delete(wxMenu* menu)
 {
 #ifdef __WINDOWS__
@@ -1859,7 +1830,6 @@ void MenuFactory::create_extra_object_menu()
     // Set Printable
     wxMenuItem* menu_item_printable = append_menu_item_printable(&m_object_menu);
     wxMenuItem* menu_item_auto_drop = append_menu_item_auto_drop(&m_object_menu);
-    append_menu_item_snap_alignment(&m_object_menu);
     m_object_menu.AppendSeparator();
 
     append_menu_item_per_object_process(&m_object_menu);

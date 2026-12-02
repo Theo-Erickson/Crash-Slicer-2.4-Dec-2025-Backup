@@ -1652,6 +1652,7 @@ void MainFrame::init_tabpanel() {
             WebViewPanel::ensure()->load_url(url);
         });
         m_tabpanel->AddPage(TAB_ID_HOME, m_home_page, "", "tab_home_active");
+        m_tabpanel->SetPageInactiveImage(m_tabpanel->GetPageCount() - 1, "tab_home_inactive");
         m_param_panel = new ParamsPanel(m_tabpanel, wxID_ANY, wxDefaultPosition, wxDefaultSize, wxBK_LEFT | wxTAB_TRAVERSAL);
     }
 

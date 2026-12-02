@@ -143,6 +143,7 @@ void ButtonsListCtrl::SetSelection(int sel)
         std::pair{wxColour(254,254, 254), (int) StateColor::Normal}
         );
         m_pageButtons[m_selection]->SetTextColor(text_color);
+        m_pageButtons[m_selection]->SetSelected(false);
     }
 
     if (sel < 0 || sel >= static_cast<int>(m_pageButtons.size())) {
@@ -162,7 +163,8 @@ void ButtonsListCtrl::SetSelection(int sel)
         std::pair{wxColour(254, 254, 254), (int) StateColor::Normal}
         );
     m_pageButtons[m_selection]->SetTextColor(text_color);
-    
+    m_pageButtons[m_selection]->SetSelected(true);
+
     Refresh();
 }
 
@@ -196,6 +198,7 @@ bool ButtonsListCtrl::InsertPage(size_t n, const wxString &text, bool bSelect /*
     StateColor text_color = StateColor(
         std::pair{wxColour(254,254, 254), (int) StateColor::Normal});
     btn->SetTextColor(text_color);
+    btn->SetSelected(false);
     btn->Bind(wxEVT_BUTTON, [this, btn](wxCommandEvent& event) {
         if (auto it = std::find(m_pageButtons.begin(), m_pageButtons.end(), btn); it != m_pageButtons.end()) {
             auto sel = it - m_pageButtons.begin();
@@ -239,6 +242,12 @@ void ButtonsListCtrl::RemovePage(size_t n)
 #endif
     btn->Destroy();
     m_sizer->Layout();
+}
+
+void ButtonsListCtrl::SetPageInactiveImage(size_t n, const std::string& bmp_name)
+{
+    if (n < m_pageButtons.size())
+        m_pageButtons[n]->SetInactiveIcon(bmp_name);
 }
 
 bool ButtonsListCtrl::SetPageImage(size_t n, const std::string& bmp_name) const

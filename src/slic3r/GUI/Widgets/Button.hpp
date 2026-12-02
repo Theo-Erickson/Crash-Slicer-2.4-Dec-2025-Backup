@@ -47,6 +47,7 @@ class Button : public StaticBox
     wxSize paddingSize;
     int m_icon_spacing = 5;
     ScalableBitmap active_icon;
+    ScalableBitmap inactive_icon; // CrashSlicer: drawn instead of active_icon while not selected or hovered
 
     StateColor text_color;
 
@@ -74,6 +75,7 @@ public:
 
     void SetIcon(const wxString& icon);
     void SetIcon(const wxBitmap& icon);
+    void SetInactiveIcon(const wxString& icon);
 
     void SetMinSize(const wxSize& size) override;
     void SetMaxSize(const wxSize& size) override;

@@ -46,6 +46,8 @@
 #include "IMToolbar.hpp"
 #include "slic3r/GUI/3DBed.hpp"
 #include "libslic3r/Slicing.hpp"
+#include "libslic3r/AlignmentSnap.hpp"
+#include "slic3r/GUI/GLTexture.hpp"
 
 #include <float.h>
 
@@ -959,6 +961,30 @@ private:
     ArrangeSettings m_arrange_settings_fff, m_arrange_settings_sla,
         m_arrange_settings_fff_seq_print;
 
+    // Orca: alignment-snap settings (persisted to AppConfig, mirrors ArrangeSettings).
+    AlignmentSnap::SnapSettings m_snap_settings;
+    bool                        m_snap_advanced_mode = false; // panel shows the full advanced view
+    int                         m_snap_suppress_key  = WXK_ALT; // wx keycode to bypass snapping; 0 = none
+    bool                        m_snap_listening_key = false;   // panel is waiting to capture a key
+    // Guide colors (RGBA 0..1), user-editable + persisted. Defaults: green / gray / pink.
+    float                       m_snap_color_line[4]  = { 0.220f, 0.698f, 0.298f, 0.922f };
+    float                       m_snap_color_ghost[4] = { 0.627f, 0.627f, 0.627f, 0.745f };
+    float                       m_snap_color_badge[4] = { 0.902f, 0.310f, 0.502f, 1.000f };
+    // Illustration textures shown in the panel's hover tooltips (lazy-loaded once).
+    GLTexture                   m_snap_tex_edge, m_snap_tex_center, m_snap_tex_contact, m_snap_tex_row;
+    bool                        m_snap_tex_loaded = false;
+    // Orca: alignment-snap runtime state (not serialized).
+    AlignmentSnap::SnapState    m_snap_state;                 // hysteresis across drag frames
+    BoundingBoxf                m_snap_mover_start;           // dragged selection XY bbox at drag start
+    std::vector<AlignmentSnap::Neighbor> m_snap_neighbors;   // neighbor boxes gathered at drag start
+    AlignmentSnap::SnapResult   m_snap_guides;                // guides to draw for the current frame
+    bool                        m_snap_fading = false;        // guides fading out after drag release
+    std::chrono::steady_clock::time_point m_snap_fade_start;  // when the fade began
+    AlignmentSnap::TargetSet    m_snap_targets;               // rails/landing spots for the idle selection
+    BoundingBoxf                m_snap_targets_mover;         // selection XY bbox the targets were built for
+    int                         m_snap_hover_spot = -1;       // landing spot under the mouse, -1 = none
+    bool                        m_snap_swallow_left_up = false; // eat the release of a click that placed the object
+
     PrinterTechnology current_printer_technology() const;
 
     bool        m_show_world_axes{true};
@@ -993,6 +1019,10 @@ public:
     // Saves the current print mode's spacing, rotation and material rule to the app config under the
     // keys the Arrange options panel writes, for settings changed outside the panel.
     void store_arrange_settings();
+    // Orca: alignment-snap settings persistence + accessor.
+    void load_snap_settings();
+    void save_snap_settings();
+    AlignmentSnap::SnapSettings& get_snap_settings() { return m_snap_settings; }
 
     class SequentialPrintClearance
     {
@@ -1766,6 +1796,12 @@ private:
     void _render_plane() const;
     void _render_selection();
     void _render_sequential_clearance();
+    // Orca: draw alignment-snap guides (lines, ghost boxes, spacing badges) during a drag.
+    void render_snap_guides();
+    // Orca: draw rails/landing spots for the selected object while idle, and track the hovered spot.
+    void render_snap_targets();
+    // Orca: XY footprints of every snap-enabled instance except the selected ones.
+    std::vector<AlignmentSnap::Neighbor> collect_snap_neighbors() const;
 #if ENABLE_RENDER_SELECTION_CENTER
     void _render_selection_center() { m_selection.render_center(m_gizmos.is_dragging()); }
 #endif // ENABLE_RENDER_SELECTION_CENTER
@@ -1804,6 +1840,7 @@ private:
     //BBS: GUI refactor: adjust main toolbar position
     bool _render_orient_menu(float left, float right, float bottom, float top);
     void _render_arrange_menu(float left, float right, float bottom, float top);
+    bool _render_snap_menu(float left, float right, float bottom, float top);
     void _render_3d_navigator();
 
     void _update_volumes_hover_state();

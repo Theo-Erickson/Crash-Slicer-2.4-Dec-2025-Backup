@@ -6,6 +6,7 @@
 #include "libslic3r/Utils.hpp"
 #include "slic3r/GUI/Camera.hpp"
 #include "slic3r/GUI/CameraUtils.hpp"
+#include "slic3r/GUI/GUI.hpp"
 #include "slic3r/GUI/GUI_App.hpp"
 #include "slic3r/GUI/I18N.hpp"
 #include "slic3r/GUI/ImGuiWrapper.hpp"
@@ -371,6 +372,11 @@ void AlignmentSnapTool::render_panel(float x, float y, float scale)
         }
     };
 
+    // The last line of the panel, and its widest in simple mode.
+    const wxString hint = m_suppress_key != 0
+        ? wxString::Format(_L("Hold %s while dragging to disable snapping."), wxString::FromUTF8(key_name(m_suppress_key).c_str()))
+        : _L("Snapping has no suppress key.");
+
     bool dirty = false;
     dirty |= imgui->bbl_checkbox(_L("Enable snapping"), m_settings.enabled);
     tip(_utf8(L("Master switch for bounding-box snapping while dragging objects on the plate.\nHold the suppress key during a drag to bypass it temporarily.")));
@@ -422,16 +428,23 @@ void AlignmentSnapTool::render_panel(float x, float y, float scale)
 
     if (m_advanced_mode) {
         ImGui::Separator();
+        // Size the sliders so each one, with its edit button and label, is as wide as the hint
+        // line: advanced mode then keeps the width of simple mode.
+        const wxString sens_label     = _L("Sensitivity (px)");
+        const wxString strength_label = _L("Strength (px)");
+        const float    label_w        = std::max(ImGui::CalcTextSize(into_u8(sens_label).c_str()).x, ImGui::CalcTextSize(into_u8(strength_label).c_str()).x);
+        ImGui::PushItemWidth(std::max(60.0f, ImGui::CalcTextSize(into_u8(hint).c_str()).x - label_w - ImGui::GetFrameHeight() - 2.0f));
         float sens = (float)m_settings.sensitivity_px;
-        if (imgui->slider_float(_L("Sensitivity (px)"), &sens, 2.0f, 30.0f, "%.0f") && en) {
+        if (imgui->slider_float(sens_label, &sens, 2.0f, 30.0f, "%.0f") && en) {
             m_settings.sensitivity_px = sens; dirty = true;
         }
         tip(_utf8(L("How close (in screen pixels) an edge or center must get before it snaps.\nHigher = snaps from farther away.")));
         float strength = (float)m_settings.strength_px;
-        if (imgui->slider_float(_L("Strength (px)"), &strength, 0.0f, 30.0f, "%.0f") && en) {
+        if (imgui->slider_float(strength_label, &strength, 0.0f, 30.0f, "%.0f") && en) {
             m_settings.strength_px = strength; dirty = true;
         }
         tip(_utf8(L("Extra distance you must drag to pull out of an engaged snap (stickiness).\nHigher = harder to break away.")));
+        ImGui::PopItemWidth();
 
         ImGui::Separator();
         // The three guide colors side by side.
@@ -466,10 +479,7 @@ void AlignmentSnapTool::render_panel(float x, float y, float scale)
         m_advanced_mode = !m_advanced_mode;
         dirty = true;
     }
-    if (m_suppress_key != 0)
-        imgui->text(wxString::Format(_L("Hold %s while dragging to disable snapping."), wxString::FromUTF8(key_name(m_suppress_key).c_str())));
-    else
-        imgui->text(_L("Snapping has no suppress key."));
+    imgui->text(hint);
 
     if (dirty)
         save_settings();

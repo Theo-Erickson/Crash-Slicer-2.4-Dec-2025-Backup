@@ -212,6 +212,12 @@ void Button::SetIcon(const wxBitmap& icon)
     Refresh();
 }
 
+void Button::SetInactiveIcon(const wxString& icon)
+{
+    this->inactive_icon = icon.IsEmpty() ? ScalableBitmap() : ScalableBitmap(this, icon.ToStdString(), this->active_icon.px_cnt());
+    Refresh();
+}
+
 void Button::SetMinSize(const wxSize& size)
 {
     minSize = size;
@@ -377,6 +383,8 @@ void Button::Rescale()
     // Only a named icon can be re-rasterized; one set from a wxBitmap has no source file,
     if (!this->active_icon.name().empty())
         this->active_icon.msw_rescale();
+    if (!this->inactive_icon.name().empty())
+        this->inactive_icon.msw_rescale();
 
     messureSize();
 
@@ -408,7 +416,9 @@ void Button::render(wxDC& dc)
     wxSize szIcon;
     wxSize textSize = this->textSize.GetSize();
 
-    const ScalableBitmap& icon = active_icon;
+    // CrashSlicer: buttons without an inactive icon always draw active_icon, as before.
+    const bool use_inactive = inactive_icon.bmp().IsOk() && !m_selected && (states & (int) StateColor::Hovered) == 0;
+    const ScalableBitmap& icon = use_inactive ? inactive_icon : active_icon;
     wxSize padding             = this->paddingSize;
     int spacing                = m_icon_spacing;
     // Wrap text

@@ -42,6 +42,7 @@ public:
     bool InsertPage(size_t n, const wxString &text, bool bSelect = false, const std::string &bmp_name = "", const wxBitmap &bmp = wxNullBitmap);
     void RemovePage(size_t n);
     bool SetPageImage(size_t n, const std::string& bmp_name) const;
+    void SetPageInactiveImage(size_t n, const std::string& bmp_name);
     void SetPageText(size_t n, const wxString& strText);
     void SetCompact(size_t n, bool compact); // ORCA
     wxString GetPageText(size_t n) const;
@@ -291,6 +292,9 @@ public:
     {
         return GetBtnsListCtrl()->SetPageImage(n, bmp_name);
     }
+
+    // CrashSlicer: icon shown while page n's tab is neither selected nor hovered
+    void SetPageInactiveImage(size_t n, const std::string& bmp_name) { GetBtnsListCtrl()->SetPageInactiveImage(n, bmp_name); }
 
     // Override some wxWindow methods too.
     virtual void SetFocus() override

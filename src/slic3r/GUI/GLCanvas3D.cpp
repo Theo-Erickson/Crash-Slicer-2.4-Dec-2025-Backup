@@ -116,7 +116,6 @@
 #include "Gizmos/GLGizmoUtils.hpp"
 
 #include "slic3r/GUI/Gizmos/GLGizmoPainterBase.hpp"
-#include "slic3r/GUI/CameraUtils.hpp"
 #include "slic3r/Utils/UndoRedo.hpp"
 #include "slic3r/Utils/MacDarkMode.hpp"
 #include "slic3r/plugin/PluginManager.hpp"
@@ -2141,75 +2140,6 @@ void GLCanvas3D::load_arrange_settings()
     m_arrange_settings_fff_seq_print.is_seq_print = true;
 }
 
-// Orca: the snap suppress key is limited to modifiers (0 = none) so it can be polled on all platforms.
-static bool is_snap_suppress_key(int kc)
-{
-    return kc == 0 || kc == WXK_ALT || kc == WXK_CONTROL || kc == WXK_SHIFT;
-}
-
-// Orca: alignment-snap settings, persisted under the "snap_align" AppConfig group.
-void GLCanvas3D::load_snap_settings()
-{
-    auto* cfg = wxGetApp().app_config;
-    auto getf = [&](const char* k, double def) {
-        std::string v = cfg->get("snap_align", k);
-        return v.empty() ? def : std::stod(v);
-    };
-    auto getb = [&](const char* k, bool def) {
-        std::string v = cfg->get("snap_align", k);
-        return v.empty() ? def : (v == "1" || v == "true");
-    };
-    m_snap_settings.enabled             = getb("enabled", false);
-    m_snap_settings.sensitivity_px      = getf("sensitivity_px", 8.0);
-    m_snap_settings.strength_px         = getf("strength_px", 6.0);
-    m_snap_settings.edge_align          = getb("edge_align", true);
-    m_snap_settings.center_align        = getb("center_align", true);
-    m_snap_settings.contact             = getb("contact", true);
-    m_snap_settings.spacing_propagation = getb("spacing_propagation", true);
-    m_snap_settings.gap_snap            = getb("gap_snap", false);
-    m_snap_settings.gap_mm              = std::max(0.5, getf("gap_mm", 5.0));
-    m_snap_settings.show_targets        = getb("show_targets", true);
-    m_snap_advanced_mode                = getb("advanced_mode", false);
-    m_snap_suppress_key                 = (int)getf("suppress_keycode", (double)WXK_ALT);
-    if (!is_snap_suppress_key(m_snap_suppress_key))
-        m_snap_suppress_key = WXK_ALT;
-    auto hex_to_col = [&](const char* k, float c[4]) {
-        std::string s = cfg->get("snap_align", k);
-        if (s.size() < 8) return;
-        auto h = [&](int i) { return (float)std::stoi(s.substr(i, 2), nullptr, 16) / 255.0f; };
-        c[0] = h(0); c[1] = h(2); c[2] = h(4); c[3] = h(6);
-    };
-    hex_to_col("line_color",  m_snap_color_line);
-    hex_to_col("ghost_color", m_snap_color_ghost);
-    hex_to_col("badge_color", m_snap_color_badge);
-}
-
-void GLCanvas3D::save_snap_settings()
-{
-    auto* cfg = wxGetApp().app_config;
-    cfg->set("snap_align", "enabled",             m_snap_settings.enabled ? "1" : "0");
-    cfg->set("snap_align", "sensitivity_px",      float_to_string_decimal_point(m_snap_settings.sensitivity_px));
-    cfg->set("snap_align", "strength_px",         float_to_string_decimal_point(m_snap_settings.strength_px));
-    cfg->set("snap_align", "edge_align",          m_snap_settings.edge_align ? "1" : "0");
-    cfg->set("snap_align", "center_align",        m_snap_settings.center_align ? "1" : "0");
-    cfg->set("snap_align", "contact",             m_snap_settings.contact ? "1" : "0");
-    cfg->set("snap_align", "spacing_propagation", m_snap_settings.spacing_propagation ? "1" : "0");
-    cfg->set("snap_align", "gap_snap",            m_snap_settings.gap_snap ? "1" : "0");
-    cfg->set("snap_align", "gap_mm",              float_to_string_decimal_point(m_snap_settings.gap_mm));
-    cfg->set("snap_align", "show_targets",        m_snap_settings.show_targets ? "1" : "0");
-    cfg->set("snap_align", "advanced_mode",       m_snap_advanced_mode ? "1" : "0");
-    cfg->set("snap_align", "suppress_keycode",    std::to_string(m_snap_suppress_key));
-    auto col_to_hex = [](const float c[4]) {
-        char buf[10];
-        snprintf(buf, sizeof(buf), "%02X%02X%02X%02X",
-                 (int)(c[0] * 255 + 0.5f), (int)(c[1] * 255 + 0.5f), (int)(c[2] * 255 + 0.5f), (int)(c[3] * 255 + 0.5f));
-        return std::string(buf);
-    };
-    cfg->set("snap_align", "line_color",  col_to_hex(m_snap_color_line));
-    cfg->set("snap_align", "ghost_color", col_to_hex(m_snap_color_ghost));
-    cfg->set("snap_align", "badge_color", col_to_hex(m_snap_color_badge));
-}
-
 GLCanvas3D::ArrangeSettings& GLCanvas3D::get_arrange_settings()
 {
     PrinterTechnology ptech = current_printer_technology();
@@ -2302,7 +2232,7 @@ GLCanvas3D::GLCanvas3D(wxGLCanvas* canvas, Bed3D &bed)
     m_timer_set_color.Bind(wxEVT_TIMER, &GLCanvas3D::on_set_color_timer, this);
     m_fps_overlay_timer.Bind(wxEVT_TIMER, &GLCanvas3D::on_fps_overlay_timer, this);
     load_arrange_settings();
-    load_snap_settings();
+    m_snap.load_settings();
 
     m_selection.set_volumes(&m_volumes.volumes);
 
@@ -3419,8 +3349,13 @@ void GLCanvas3D::_render_frame(bool scene_dirty, bool only_init)
 
     // draw overlays
     _render_overlays();
-    render_snap_targets(); // Orca: rails/landing spots for the idle selection
-    render_snap_guides(); // Orca: alignment-snap overlay (drawn within the active ImGui frame)
+    // Orca: alignment-snap guides while dragging, targets for an idle single selection.
+    if (m_snap.render(m_model, m_selection, m_bed.build_volume().bounding_volume2d(), wxGetApp().plater()->get_camera(), m_mouse.dragging,
+                      m_canvas_type == ECanvasType::CanvasView3D && m_gizmos.get_current_type() == GLGizmosManager::Undefined && !m_mouse.dragging
+                          && !m_moving && !is_layers_editing_enabled() && m_selection.is_single_full_instance())) {
+        m_dirty = true; // keep repainting while the guides fade out
+        m_canvas->Refresh(false);
+    }
     m_frame_profiler.mark("ui");
 
     const int current_fps = m_render_stats.get_fps_and_reset_if_needed();
@@ -5271,18 +5206,9 @@ void GLCanvas3D::on_key(wxKeyEvent& evt)
         return;
 #endif
 
-    // Orca: capture a custom snap suppress key while the panel is listening.
-    // Only modifiers are accepted: wxGetKeyState() can't poll other keys on every platform (wxGTK).
-    if (m_snap_listening_key && evt.GetEventType() == wxEVT_KEY_DOWN) {
-        const int kc = evt.GetKeyCode();
-        if (kc == WXK_ESCAPE || is_snap_suppress_key(kc)) {
-            m_snap_listening_key = false;
-            if (kc != WXK_ESCAPE) {
-                m_snap_suppress_key = kc;
-                save_snap_settings();
-            }
-            m_dirty = true;
-        }
+    // Orca: the snap panel is capturing its suppress key.
+    if (m_snap.on_key(evt)) {
+        m_dirty = true;
         return;
     }
 
@@ -5840,25 +5766,21 @@ void GLCanvas3D::on_mouse(wxMouseEvent& evt)
 
     // Orca: alignment targets. Clicking a landing spot moves the selection there as one undo step;
     // its button release is swallowed so it doesn't deselect the object or pick the plate.
-    if (evt.LeftUp() && m_snap_swallow_left_up) {
-        m_snap_swallow_left_up = false;
+    if (evt.LeftUp() && m_snap.take_swallowed_left_up()) {
         mouse_up_cleanup();
         return;
     }
-    if (evt.Moving() && !m_snap_targets.spots.empty())
+    if (evt.Moving() && m_snap.has_targets())
         m_dirty = true; // re-render so the hovered spot follows the mouse
-    if (evt.LeftDown() && m_snap_hover_spot >= 0 && m_snap_hover_spot < (int)m_snap_targets.spots.size()
-        && !ImGui::GetIO().WantCaptureMouse) {
-        const Vec2d d = m_snap_targets.spots[m_snap_hover_spot].footprint.min - m_snap_targets_mover.min;
+    if (const auto d = m_snap.hovered_target_offset(); evt.LeftDown() && d && !ImGui::GetIO().WantCaptureMouse) {
         m_selection.setup_cache();
         TransformationType tt;
         tt.set_relative();
         tt.set_world();
-        m_selection.translate(Vec3d(d.x(), d.y(), 0.0), tt);
+        m_selection.translate(Vec3d(d->x(), d->y(), 0.0), tt);
         do_move(L("Move to alignment target"));
-        m_snap_hover_spot      = -1;
-        m_snap_swallow_left_up = true;
-        m_dirty                = true;
+        m_snap.swallow_next_left_up();
+        m_dirty = true;
         return;
     }
 
@@ -6174,16 +6096,9 @@ void GLCanvas3D::on_mouse(wxMouseEvent& evt)
                             if (!has_mouse_capture()) // ORCA keep tracking mouse position while drag active and cursor not in window bounds
                                 m_canvas->CaptureMouse();
 
-                            // Orca: cache mover footprint + neighbor XY bounding boxes for alignment snapping.
-                            m_snap_neighbors.clear();
-                            m_snap_state  = AlignmentSnap::SnapState{};
-                            m_snap_guides = AlignmentSnap::SnapResult{};
-                            if (m_snap_settings.enabled && m_model != nullptr) {
-                                const BoundingBoxf3 sel_bb = m_selection.get_bounding_box();
-                                m_snap_mover_start = BoundingBoxf(Vec2d(sel_bb.min.x(), sel_bb.min.y()),
-                                                                  Vec2d(sel_bb.max.x(), sel_bb.max.y()));
-                                m_snap_neighbors = collect_snap_neighbors();
-                            }
+                            // Orca: alignment snapping caches the neighbors it can snap to.
+                            if (m_model != nullptr)
+                                m_snap.begin_drag(*m_model, m_selection);
                         }
                     }
                 }
@@ -6237,21 +6152,8 @@ void GLCanvas3D::on_mouse(wxMouseEvent& evt)
 
                 TransformationType trafo_type;
                 trafo_type.set_relative();
-                Vec3d snap_delta = cur_pos - m_mouse.drag.start_position_3D;
-                // Orca: apply alignment snapping. The configurable suppress key (Alt/Ctrl/Shift/None)
-                // held down bypasses it; feature is inert when disabled.
-                const bool snap_suppressed = m_snap_suppress_key != 0 && get_key_state(wxKeyCode(m_snap_suppress_key));
-                if (m_snap_settings.enabled && !snap_suppressed && !m_snap_neighbors.empty()) {
-                    const double px_per_mm = wxGetApp().plater()->get_camera().get_zoom();
-                    m_snap_guides = AlignmentSnap::compute_snap(
-                        m_snap_mover_start, Vec2d(snap_delta.x(), snap_delta.y()),
-                        m_snap_neighbors, m_snap_settings, px_per_mm, m_snap_state);
-                    snap_delta.x() = m_snap_guides.corrected_delta.x();
-                    snap_delta.y() = m_snap_guides.corrected_delta.y();
-                }
-                else
-                    m_snap_guides = AlignmentSnap::SnapResult{};
-                m_selection.translate(snap_delta, trafo_type);
+                // Orca: alignment snapping corrects the drag.
+                m_selection.translate(m_snap.snap_delta(cur_pos - m_mouse.drag.start_position_3D, wxGetApp().plater()->get_camera().get_zoom()), trafo_type);
                 // Ghost transforms refresh from _render_imex_ghosts via the live GLVolume
                 // lookup, so no explicit update call is needed here.
                 if (current_printer_technology() == ptFFF) {
@@ -7346,14 +7248,7 @@ void GLCanvas3D::mouse_up_cleanup()
     m_moving = false;
     m_camera_movement = false;
     m_mouse.drag.move_volume_idx = -1;
-    // Orca: end-of-drag snap cleanup. Keep the guides and fade them out over ~0.6s
-    // instead of clearing instantly, so the alignment/row lines linger briefly.
-    m_snap_neighbors.clear();
-    if (!m_snap_guides.lines.empty() || !m_snap_guides.ghosts.empty() || !m_snap_guides.badges.empty()) {
-        m_snap_fading     = true;
-        m_snap_fade_start = std::chrono::steady_clock::now();
-    }
-    m_snap_state = AlignmentSnap::SnapState{};
+    m_snap.end_drag(); // Orca
     m_mouse.set_start_position_3D_as_invalid();
     m_mouse.set_start_position_2D_as_invalid();
     m_mouse.dragging = false;
@@ -7721,378 +7616,6 @@ bool GLCanvas3D::_render_orient_menu(float left, float right, float bottom, floa
 }
 
 //BBS: GUI refactor: adjust main toolbar position
-// Orca: alignment-snap settings panel, opened by the "snap_align" toolbar button.
-bool GLCanvas3D::_render_snap_menu(float left, float right, float bottom, float top)
-{
-    ImGuiWrapper* imgui = wxGetApp().imgui();
-    auto  canvas_w  = float(get_canvas_size().get_width());
-    float left_pos  = m_main_toolbar.get_item("snap_align")->render_left_pos;
-    const float x   = (1 + left_pos) * canvas_w / 2;
-    imgui->set_next_window_pos(x, m_main_toolbar.get_height(), ImGuiCond_Always, 0.0f, 0.0f);
-
-    ImGuiWrapper::push_toolbar_style(get_scale());
-    imgui->begin(_L("Snap options"), ImGuiWindowFlags_NoMove | ImGuiWindowFlags_AlwaysAutoResize
-                 | ImGuiWindowFlags_NoCollapse | ImGuiWindowFlags_NoTitleBar);
-
-    // Lazy-load the illustration textures (needs a live GL context — we are in the render pass).
-    if (!m_snap_tex_loaded) {
-        const std::string dir = resources_dir() + "/images/";
-        m_snap_tex_edge.load_from_svg_file(   dir + "snap_edge.svg",    false, false, false, 200);
-        m_snap_tex_center.load_from_svg_file( dir + "snap_center.svg",  false, false, false, 200);
-        m_snap_tex_contact.load_from_svg_file( dir + "snap_contact.svg", false, false, false, 200);
-        m_snap_tex_row.load_from_svg_file(    dir + "snap_row.svg",     false, false, false, 200);
-        m_snap_tex_loaded = true;
-    }
-
-    // Show a hover tooltip for the widget just submitted (works even when greyed out).
-    auto tip = [](const std::string& s) {
-        if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled))
-            ImGui::SetTooltip("%s", s.c_str());
-    };
-    // Tooltip with an illustration image below the text.
-    auto tip_img = [](const std::string& s, const GLTexture& tex) {
-        if (!ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled)) return;
-        ImGui::BeginTooltip();
-        ImGui::PushTextWrapPos(230.0f);
-        ImGui::TextUnformatted(s.c_str());
-        ImGui::PopTextWrapPos();
-        if (tex.get_id() != 0 && tex.get_width() > 0) {
-            const float w = 160.0f;
-            const float h = w * (float)tex.get_height() / (float)tex.get_width();
-            ImGui::Image((ImTextureID)(intptr_t)tex.get_id(), ImVec2(w, h));
-        }
-        ImGui::EndTooltip();
-    };
-    // Human-readable name for a wx keycode (for the suppress-key control + hint).
-    auto key_name = [](int kc) -> std::string {
-        switch (kc) {
-        case 0:           return _u8L("None");
-        case WXK_ALT:     return "Alt";
-        case WXK_CONTROL: return "Ctrl";
-        case WXK_SHIFT:   return "Shift";
-        case WXK_SPACE:   return _u8L("Space");
-        case WXK_TAB:     return "Tab";
-        case WXK_RETURN:  return "Enter";
-        default:
-            if (kc >= 33 && kc <= 126) return std::string(1, (char)kc);
-            return "Key " + std::to_string(kc);
-        }
-    };
-
-    bool dirty = false;
-    dirty |= imgui->bbl_checkbox(_L("Enable snapping"), m_snap_settings.enabled);
-    tip(_utf8(L("Master switch for bounding-box snapping while dragging objects on the plate.\nHold the suppress key during a drag to bypass it temporarily.")));
-    ImGui::Separator();
-
-    // Sub-options only apply when snapping is enabled -> grey them out and make them inert
-    // when it isn't. (This ImGui build predates BeginDisabled, so dim via alpha + commit-guard.)
-    const bool en = m_snap_settings.enabled;
-    if (!en) ImGui::PushStyleVar(ImGuiStyleVar_Alpha, ImGui::GetStyle().Alpha * 0.5f);
-
-    // Preset table (both modes). Each preset is a combination of the four snap types.
-    struct SnapPreset { const char* name; bool e, c, k, s; };
-    static const SnapPreset PRESETS[] = {
-        { L("None"),         false, false, false, false },
-        { L("Edges"),        true,  false, false, false },
-        { L("Centers"),      false, true,  false, false },
-        { L("Alignment"),    true,  true,  false, false },
-        { L("Contact"),      false, false, true,  false },
-        { L("Row building"), false, true,  false, true  },
-        { L("Everything"),   true,  true,  true,  true  },
-    };
-    auto matches = [&](const SnapPreset& p) {
-        return m_snap_settings.edge_align == p.e && m_snap_settings.center_align == p.c
-            && m_snap_settings.contact == p.k && m_snap_settings.spacing_propagation == p.s;
-    };
-    const char* cur_preset = L("Custom");
-    for (const SnapPreset& p : PRESETS) if (matches(p)) { cur_preset = p.name; break; }
-
-    ImGui::AlignTextToFramePadding();
-    imgui->text(_L("Preset"));
-    ImGui::SameLine();
-    ImGui::SetNextItemWidth(150.0f);
-    if (ImGui::BeginCombo("##snap_preset", _u8L(cur_preset).c_str())) {
-        for (const SnapPreset& p : PRESETS) {
-            const std::string label = _u8L(p.name) + "##" + p.name; // translated text, stable id
-            if (ImGui::Selectable(label.c_str(), matches(p)) && en) {
-                m_snap_settings.edge_align          = p.e;
-                m_snap_settings.center_align        = p.c;
-                m_snap_settings.contact             = p.k;
-                m_snap_settings.spacing_propagation = p.s;
-                dirty = true;
-            }
-        }
-        ImGui::EndCombo();
-    }
-    tip(_utf8(L("Quick presets that set which snap types are active. Editing an individual type (advanced mode) shows 'Custom'.")));
-    { bool v = m_snap_settings.show_targets; if (imgui->bbl_checkbox(_L("Show alignment targets"), v) && en) { m_snap_settings.show_targets = v; dirty = true; } }
-    tip(_utf8(L("When one object is selected, show where it can go to align with its neighbors.\nClick a dotted outline to move the object there.")));
-
-    if (m_snap_advanced_mode) {
-        ImGui::Separator();
-        float sens = (float)m_snap_settings.sensitivity_px;
-        if (imgui->slider_float(_L("Sensitivity (px)"), &sens, 2.0f, 30.0f, "%.0f") && en) {
-            m_snap_settings.sensitivity_px = sens; dirty = true;
-        }
-        tip(_utf8(L("How close (in screen pixels) an edge or center must get before it snaps.\nHigher = snaps from farther away.")));
-        float strength = (float)m_snap_settings.strength_px;
-        if (imgui->slider_float(_L("Strength (px)"), &strength, 0.0f, 30.0f, "%.0f") && en) {
-            m_snap_settings.strength_px = strength; dirty = true;
-        }
-        tip(_utf8(L("Extra distance you must drag to pull out of an engaged snap (stickiness).\nHigher = harder to break away.")));
-        ImGui::Separator();
-        { bool v = m_snap_settings.edge_align;          if (imgui->bbl_checkbox(_L("Edge alignment"), v)          && en) { m_snap_settings.edge_align = v; dirty = true; } }
-        tip_img(_utf8(L("Snap when an edge lines up flush with a neighbor's matching edge (left/right/top/bottom).")), m_snap_tex_edge);
-        { bool v = m_snap_settings.center_align;        if (imgui->bbl_checkbox(_L("Center alignment"), v)        && en) { m_snap_settings.center_align = v; dirty = true; } }
-        tip_img(_utf8(L("Snap when centers line up, so two objects share a common centerline.")), m_snap_tex_center);
-        { bool v = m_snap_settings.contact;             if (imgui->bbl_checkbox(_L("Contact"), v)                 && en) { m_snap_settings.contact = v; dirty = true; } }
-        tip_img(_utf8(L("Snap objects so their edges just touch, with no gap and no overlap.")), m_snap_tex_contact);
-        { bool v = m_snap_settings.gap_snap;            if (imgui->bbl_checkbox(_L("Fixed gap"), v)               && en) { m_snap_settings.gap_snap = v; dirty = true; } }
-        tip_img(_utf8(L("Snap facing edges so the objects sit exactly the gap below apart.")), m_snap_tex_contact);
-        if (m_snap_settings.gap_snap) {
-            float gap = (float)m_snap_settings.gap_mm;
-            if (imgui->slider_float(_L("Gap (mm)"), &gap, 0.5f, 50.0f, "%.1f") && en) {
-                m_snap_settings.gap_mm = std::max(0.5f, gap); dirty = true;
-            }
-            tip(_utf8(L("Distance kept between facing edges when the fixed-gap snap engages.")));
-        }
-        { bool v = m_snap_settings.spacing_propagation; if (imgui->bbl_checkbox(_L("Propagate spacing (row)"), v) && en) { m_snap_settings.spacing_propagation = v; dirty = true; } }
-        tip_img(_utf8(L("Detect an evenly spaced, aligned row of objects and snap the dragged one to continue the same spacing.")), m_snap_tex_row);
-
-        ImGui::Separator();
-        imgui->text(_L("Guide colors"));
-        const ImGuiColorEditFlags col_flags = ImGuiColorEditFlags_NoInputs | ImGuiColorEditFlags_AlphaBar | ImGuiColorEditFlags_AlphaPreviewHalf;
-        if (ImGui::ColorEdit4((_utf8(L("Alignment line")) + "##snapcolL").c_str(), m_snap_color_line,  col_flags) && en) dirty = true;
-        tip(_utf8(L("Color of the alignment guide lines.")));
-        if (ImGui::ColorEdit4((_utf8(L("Ghost box")) + "##snapcolG").c_str(),      m_snap_color_ghost, col_flags) && en) dirty = true;
-        tip(_utf8(L("Color of the ghosted neighbor footprints.")));
-        if (ImGui::ColorEdit4((_utf8(L("Spacing badge")) + "##snapcolB").c_str(),   m_snap_color_badge, col_flags) && en) dirty = true;
-        tip(_utf8(L("Color of the row spacing lines and distance labels.")));
-
-        ImGui::Separator();
-        ImGui::AlignTextToFramePadding();
-        imgui->text(_L("Suppress key"));
-        ImGui::SameLine();
-        const std::string key_btn = (m_snap_listening_key ? _u8L("Press Alt, Ctrl or Shift... (Esc cancels)") : key_name(m_snap_suppress_key)) + "##snapsetkey";
-        if (ImGui::Button(key_btn.c_str()) && en)
-            m_snap_listening_key = !m_snap_listening_key;
-        tip(_utf8(L("Click, then press Alt, Ctrl or Shift to bind it. Hold that key while dragging to bypass snapping.")));
-        ImGui::SameLine();
-        if (ImGui::Button((_u8L("None") + "##snapnonekey").c_str()) && en) {
-            m_snap_suppress_key = 0; m_snap_listening_key = false; dirty = true;
-        }
-    }
-
-    if (!en) ImGui::PopStyleVar();
-
-    ImGui::Separator();
-    // Simple <-> advanced view toggle (always available, like Inkscape's mode link).
-    if (imgui->button(m_snap_advanced_mode ? _L("Simple mode") : _L("Advanced mode"))) {
-        m_snap_advanced_mode = !m_snap_advanced_mode;
-        dirty = true;
-    }
-    if (m_snap_suppress_key != 0)
-        imgui->text(wxString::Format(_L("Hold %s while dragging to disable snapping."), wxString::FromUTF8(key_name(m_snap_suppress_key).c_str())));
-    else
-        imgui->text(_L("Snapping has no suppress key."));
-
-    if (dirty)
-        save_snap_settings();
-
-    imgui->end();
-    ImGuiWrapper::pop_toolbar_style();
-    return true;
-}
-
-// Orca: draw alignment-snap guides for the active drag as a screen-space overlay.
-// Colors/thickness live here in one place so restyling is a one-line change.
-std::vector<AlignmentSnap::Neighbor> GLCanvas3D::collect_snap_neighbors() const
-{
-    std::vector<AlignmentSnap::Neighbor> out;
-    if (m_model == nullptr)
-        return out;
-    const Selection::ObjectIdxsToInstanceIdxsMap& sel_content = m_selection.get_content();
-    for (int oi = 0; oi < (int)m_model->objects.size(); ++oi) {
-        const ModelObject* mo = m_model->objects[oi];
-        if (mo == nullptr) continue;
-        const auto sel_it = sel_content.find(oi);
-        for (size_t ii = 0; ii < mo->instances.size(); ++ii) {
-            // Skip the selected instances; sibling instances stay targets.
-            if (sel_it != sel_content.end() && sel_it->second.count((int)ii)) continue;
-            const BoundingBoxf3 bb = mo->instance_bounding_box(ii, false);
-            out.push_back(AlignmentSnap::Neighbor{ BoundingBoxf(Vec2d(bb.min.x(), bb.min.y()), Vec2d(bb.max.x(), bb.max.y())), oi });
-        }
-    }
-    return out;
-}
-
-void GLCanvas3D::render_snap_targets()
-{
-    const bool show = m_snap_settings.enabled && m_snap_settings.show_targets && m_model != nullptr
-        && m_canvas_type == ECanvasType::CanvasView3D && m_gizmos.get_current_type() == GLGizmosManager::Undefined
-        && !m_mouse.dragging && !m_moving && !is_layers_editing_enabled() && m_selection.is_single_full_instance();
-    if (!show) {
-        m_snap_targets    = AlignmentSnap::TargetSet{};
-        m_snap_hover_spot = -1;
-        return;
-    }
-
-    const BoundingBoxf3 sel_bb = m_selection.get_bounding_box();
-    m_snap_targets_mover = BoundingBoxf(Vec2d(sel_bb.min.x(), sel_bb.min.y()), Vec2d(sel_bb.max.x(), sel_bb.max.y()));
-    m_snap_targets       = AlignmentSnap::list_targets(m_snap_targets_mover, collect_snap_neighbors(), m_snap_settings);
-
-    // Drop landing spots that fall off the bed.
-    const BoundingBoxf bed = m_bed.build_volume().bounding_volume2d();
-    auto& spots = m_snap_targets.spots;
-    spots.erase(std::remove_if(spots.begin(), spots.end(), [&bed](const AlignmentSnap::TargetSpot& sp) {
-        return sp.footprint.min.x() < bed.min.x() - EPSILON || sp.footprint.min.y() < bed.min.y() - EPSILON
-            || sp.footprint.max.x() > bed.max.x() + EPSILON || sp.footprint.max.y() > bed.max.y() + EPSILON;
-    }), spots.end());
-
-    const Camera& camera = wxGetApp().plater()->get_camera();
-    auto to_screen = [&](double x, double y) -> ImVec2 {
-        const Slic3r::Point p = CameraUtils::project(camera, Vec3d(x, y, 0.0));
-        return ImVec2((float)p.x(), (float)p.y());
-    };
-    auto with_alpha = [](const float c[4], float k) {
-        return ImGui::ColorConvertFloat4ToU32(ImVec4(c[0], c[1], c[2], c[3] * k));
-    };
-    ImDrawList* dl = ImGui::GetBackgroundDrawList();
-    // ImDrawList has no dashed lines, so dash in screen space.
-    auto dashed = [dl](ImVec2 a, ImVec2 b, ImU32 col, float w) {
-        const float dx = b.x - a.x, dy = b.y - a.y;
-        const float len = std::sqrt(dx * dx + dy * dy);
-        if (len < 1.0f) return;
-        const float dash = 6.0f, gap = 4.0f;
-        for (float t = 0.0f; t < len; t += dash + gap) {
-            const float t1 = std::min(t + dash, len);
-            dl->AddLine(ImVec2(a.x + dx * t / len, a.y + dy * t / len), ImVec2(a.x + dx * t1 / len, a.y + dy * t1 / len), col, w);
-        }
-    };
-
-    for (const AlignmentSnap::GuideLine& g : m_snap_targets.rails) {
-        const bool x = g.axis == AlignmentSnap::Axis::X;
-        dashed(x ? to_screen(g.coord, g.span_lo) : to_screen(g.span_lo, g.coord),
-               x ? to_screen(g.coord, g.span_hi) : to_screen(g.span_hi, g.coord), with_alpha(m_snap_color_ghost, 0.6f), 1.0f);
-    }
-
-    // Hover: the spot whose projected footprint contains the mouse (projection keeps it convex).
-    const ImGuiIO& io = ImGui::GetIO();
-    m_snap_hover_spot = -1;
-    for (int i = 0; i < (int)spots.size(); ++i) {
-        const BoundingBoxf& f = spots[i].footprint;
-        const ImVec2 q[4] = { to_screen(f.min.x(), f.min.y()), to_screen(f.max.x(), f.min.y()),
-                              to_screen(f.max.x(), f.max.y()), to_screen(f.min.x(), f.max.y()) };
-        bool inside = !io.WantCaptureMouse;
-        int  sign   = 0;
-        for (int k = 0; k < 4 && inside; ++k) {
-            const ImVec2& a = q[k];
-            const ImVec2& b = q[(k + 1) % 4];
-            const float cross = (b.x - a.x) * (io.MousePos.y - a.y) - (b.y - a.y) * (io.MousePos.x - a.x);
-            const int s = cross > 0.0f ? 1 : (cross < 0.0f ? -1 : 0);
-            if (s != 0) {
-                if (sign != 0 && s != sign) inside = false;
-                sign = s;
-            }
-        }
-        if (inside && m_snap_hover_spot < 0)
-            m_snap_hover_spot = i;
-
-        const bool hovered = m_snap_hover_spot == i;
-        if (hovered) {
-            dl->AddQuadFilled(q[0], q[1], q[2], q[3], with_alpha(m_snap_color_line, 0.25f));
-            dl->AddQuad(q[0], q[1], q[2], q[3], with_alpha(m_snap_color_line, 1.0f), 2.0f);
-        } else
-            for (int k = 0; k < 4; ++k)
-                dashed(q[k], q[(k + 1) % 4], with_alpha(m_snap_color_line, 0.8f), 1.5f);
-    }
-
-    if (m_snap_hover_spot >= 0) {
-        const AlignmentSnap::TargetSpot& sp = spots[m_snap_hover_spot];
-        const std::string name = (sp.neighbor_id >= 0 && sp.neighbor_id < (int)m_model->objects.size())
-            ? m_model->objects[sp.neighbor_id]->name : std::string();
-        std::string what;
-        switch (sp.kind) {
-        case AlignmentSnap::SpotKind::Contact: what = (boost::format(_u8L("Touch %1%")) % name).str(); break;
-        case AlignmentSnap::SpotKind::Gap:     what = (boost::format(_u8L("%1% mm from %2%")) % float_to_string_decimal_point(m_snap_settings.gap_mm, 1) % name).str(); break;
-        case AlignmentSnap::SpotKind::Row:     what = _u8L("Continue the row"); break;
-        }
-        ImGui::SetTooltip("%s\n%s", what.c_str(), _u8L("(click to place)").c_str());
-    }
-}
-
-void GLCanvas3D::render_snap_guides()
-{
-    static const float SNAP_LINE_WIDTH   = 2.0f;
-    static const float SNAP_GHOST_WIDTH  = 1.5f;
-    static const float SNAP_FADE_SECONDS = 0.6f; // linger + fade-out after release
-    // User-configurable guide colors (edited in the panel, persisted to AppConfig).
-    const ImU32 SNAP_LINE_COLOR  = ImGui::ColorConvertFloat4ToU32(ImVec4(m_snap_color_line[0],  m_snap_color_line[1],  m_snap_color_line[2],  m_snap_color_line[3]));
-    const ImU32 SNAP_GHOST_COLOR = ImGui::ColorConvertFloat4ToU32(ImVec4(m_snap_color_ghost[0], m_snap_color_ghost[1], m_snap_color_ghost[2], m_snap_color_ghost[3]));
-    const ImU32 SNAP_BADGE_COLOR = ImGui::ColorConvertFloat4ToU32(ImVec4(m_snap_color_badge[0], m_snap_color_badge[1], m_snap_color_badge[2], m_snap_color_badge[3]));
-
-    // Opacity: full while dragging; ramps down over SNAP_FADE_SECONDS after release.
-    float alpha = 1.0f;
-    if (m_mouse.dragging) {
-        m_snap_fading = false;
-    }
-    else if (m_snap_fading) {
-        const float elapsed = std::chrono::duration<float>(std::chrono::steady_clock::now() - m_snap_fade_start).count();
-        if (elapsed >= SNAP_FADE_SECONDS) {
-            m_snap_fading = false;
-            m_snap_guides = AlignmentSnap::SnapResult{};
-            return;
-        }
-        alpha = 1.0f - elapsed / SNAP_FADE_SECONDS;
-        m_dirty = true;                     // keep repainting so the fade animates
-        if (m_canvas != nullptr) m_canvas->Refresh(false);
-    }
-    else
-        return;
-
-    if (m_snap_guides.lines.empty() && m_snap_guides.ghosts.empty() && m_snap_guides.badges.empty())
-        return;
-
-    auto with_alpha = [alpha](ImU32 c) -> ImU32 {
-        const int a = (int)(((c >> IM_COL32_A_SHIFT) & 0xFF) * alpha);
-        return (c & ~IM_COL32_A_MASK) | ((ImU32)a << IM_COL32_A_SHIFT);
-    };
-    const ImU32 line_col  = with_alpha(SNAP_LINE_COLOR);
-    const ImU32 ghost_col = with_alpha(SNAP_GHOST_COLOR);
-    const ImU32 badge_col = with_alpha(SNAP_BADGE_COLOR);
-
-    const Camera& camera = wxGetApp().plater()->get_camera();
-    ImDrawList* dl = ImGui::GetBackgroundDrawList();
-    auto to_screen = [&](double x, double y) -> ImVec2 {
-        const Slic3r::Point p = CameraUtils::project(camera, Vec3d(x, y, 0.0));
-        return ImVec2((float)p.x(), (float)p.y());
-    };
-
-    for (const auto& g : m_snap_guides.ghosts) {
-        const ImVec2 c0 = to_screen(g.bbox.min.x(), g.bbox.min.y());
-        const ImVec2 c1 = to_screen(g.bbox.max.x(), g.bbox.min.y());
-        const ImVec2 c2 = to_screen(g.bbox.max.x(), g.bbox.max.y());
-        const ImVec2 c3 = to_screen(g.bbox.min.x(), g.bbox.max.y());
-        dl->AddLine(c0, c1, ghost_col, SNAP_GHOST_WIDTH);
-        dl->AddLine(c1, c2, ghost_col, SNAP_GHOST_WIDTH);
-        dl->AddLine(c2, c3, ghost_col, SNAP_GHOST_WIDTH);
-        dl->AddLine(c3, c0, ghost_col, SNAP_GHOST_WIDTH);
-    }
-    for (const auto& gl : m_snap_guides.lines) {
-        const ImVec2 a = (gl.axis == AlignmentSnap::Axis::X) ? to_screen(gl.coord, gl.span_lo) : to_screen(gl.span_lo, gl.coord);
-        const ImVec2 b = (gl.axis == AlignmentSnap::Axis::X) ? to_screen(gl.coord, gl.span_hi) : to_screen(gl.span_hi, gl.coord);
-        dl->AddLine(a, b, line_col, SNAP_LINE_WIDTH);
-    }
-    for (const auto& bd : m_snap_guides.badges) {
-        dl->AddLine(to_screen(bd.a.x(), bd.a.y()), to_screen(bd.b.x(), bd.b.y()), badge_col, SNAP_GHOST_WIDTH);
-        const Vec2d mid = 0.5 * (bd.a + bd.b);
-        char buf[32];
-        snprintf(buf, sizeof(buf), "%.2f", bd.value_mm);
-        const ImVec2 mp = to_screen(mid.x(), mid.y());
-        dl->AddText(ImVec2(mp.x + 4.0f, mp.y - 6.0f), badge_col, buf);
-    }
-}
-
 void GLCanvas3D::_render_arrange_menu(float left, float right, float bottom, float top)
 {
     ImGuiWrapper *imgui = wxGetApp().imgui();
@@ -8976,7 +8499,7 @@ void GLCanvas3D::apply_toolbar_layout()
     // The rebuild deletes the items: close what they own and drop the highlighter's pointer first.
     _deactivate_arrange_menu();
     _deactivate_layersediting_menu();
-    m_snap_listening_key = false; // Orca: the snap panel closes with its button
+    m_snap.stop_key_capture(); // Orca: the snap panel closes with its button
     m_toolbar_highlighter.invalidate();
     _init_main_toolbar();
     m_main_toolbar.set_icon_dirty();
@@ -9098,7 +8621,8 @@ bool GLCanvas3D::_init_main_toolbar()
     item.left.toggable = true;
     item.left.render_callback = [this](float left, float right, float bottom, float top) {
         if (m_canvas != nullptr)
-            _render_snap_menu(left, right, bottom, top);
+            m_snap.render_panel((1 + m_main_toolbar.get_item("snap_align")->render_left_pos) * get_canvas_size().get_width() / 2,
+                                m_main_toolbar.get_height(), get_scale());
     };
     item.right.toggable = false;
     item.right.render_callback = GLToolbarItem::Default_Render_Callback;
